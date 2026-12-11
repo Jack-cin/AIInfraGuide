@@ -8,7 +8,7 @@ chapter: 3
 tags: ["Transformer", "Attention", "LLM", "模型架构"]
 ---
 
-Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子，分布式层切分它的参数，推理层加速它的生成。本文从 AI Infra 工程师的视角出发，带你理解这个"后续所有优化的对象"到底长什么样，为什么长这样，以及每个模块将在后续的哪些优化中被反复提及。
+Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子（算子/operator：GPU 上执行一次完整基本计算的函数，如矩阵乘、softmax），分布式层切分它的参数（参数：模型里可学习的权重数值，训练和推理时都常驻显存），推理层加速它的生成。本文从 AI Infra 工程师的视角出发，带你理解这个"后续所有优化的对象"到底长什么样，为什么长这样，以及每个模块将在后续的哪些优化中被反复提及。
 
 <!-- more -->
 
@@ -38,15 +38,15 @@ Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子�
 
 | AI Infra 层级 | 核心工作 | 对应的 Transformer 模块 |
 |--------------|---------|----------------------|
-| CUDA 算子优化 | FlashAttention、高效 GEMM kernel | Self-Attention 中的 $QK^T$/PV 矩阵乘法 |
-| CUDA 算子优化 | Fused Softmax、Online Softmax | Attention 中的 softmax 计算 |
+| CUDA 算子优化 | FlashAttention（IO 感知的精确注意力算法：分块计算，完整的 $N\times N$ 矩阵从不写回显存）、高效 GEMM kernel（GEMM：General Matrix Multiply，通用矩阵乘法，GPU 上最核心的计算原语） | Self-Attention 中的 $QK^T$/PV 矩阵乘法 |
+| CUDA 算子优化 | Fused Softmax（算子融合：把 softmax 与前后计算合成一个 kernel，减少显存读写）、Online Softmax（单遍扫描完成 softmax 的流式算法） | Attention 中的 softmax 计算 |
 | CUDA 算子优化 | LayerNorm kernel 融合 | 每个 Block 中的归一化层 |
-| 分布式训练 | 张量并行（Tensor Parallelism） | Attention 的多头切分、FFN 的矩阵切分 |
-| 分布式训练 | 流水线并行（Pipeline Parallelism） | 模型的多层 Decoder Block 堆叠结构 |
-| 分布式训练 | ZeRO 显存优化 | 所有参数矩阵的存储与通信 |
-| 推理部署 | KV Cache 管理 | Self-Attention 中的 K、V 矩阵 |
-| 推理部署 | PagedAttention | KV Cache 的显存碎片问题 |
-| 推理部署 | 量化（INT4/INT8/FP8） | 所有权重矩阵和 KV Cache |
+| 分布式训练 | 张量并行（Tensor Parallelism，TP：把一个权重矩阵按行/列切开，分到多张卡上同时算） | Attention 的多头切分、FFN 的矩阵切分 |
+| 分布式训练 | 流水线并行（Pipeline Parallelism，PP：把不同层放到不同卡上，像流水线一样接力计算） | 模型的多层 Decoder Block 堆叠结构 |
+| 分布式训练 | ZeRO 显存优化（Zero Redundancy Optimizer：把优化器状态/梯度/参数切片分散到各卡，消除冗余副本） | 所有参数矩阵的存储与通信 |
+| 推理部署 | KV Cache 管理（把历史 token 的 K、V 缓存起来复用，不重复计算） | Self-Attention 中的 K、V 矩阵 |
+| 推理部署 | PagedAttention（用类似操作系统分页的方式管理 KV Cache，消除显存碎片） | KV Cache 的显存碎片问题 |
+| 推理部署 | 量化（INT4/INT8/FP8，把权重/KV 从 16 位压到更低位宽，省显存、提带宽） | 所有权重矩阵和 KV Cache |
 
 一句话总结：**不懂 Transformer，就不知道自己在优化什么。** 后续学习中遇到的每一个优化技术，都能在本文中找到它所作用的具体模块。
 
@@ -62,8 +62,8 @@ Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子�
 
 <img src="/AIInfraGuide/images/Transformer.png" alt="Transformer原始架构（Encoder-Decoder）" style="max-width: 100%; display: block; margin: 0 auto;" />
 
-- **Encoder**：读取输入序列，生成上下文表示。每层包含一个 Self-Attention 和一个 FFN，所有 token 可以互相关注（双向注意力）
-- **Decoder**：基于 Encoder 的输出，自回归地生成目标序列。每层包含一个带因果掩码的 Self-Attention（只能看到已生成的 token）、一个 Cross-Attention（关注 Encoder 输出）和一个 FFN
+- **Encoder**（编码器：负责"读懂"输入）：读取输入序列，生成上下文表示。每层包含一个 Self-Attention（自注意力：序列内部各 token 互相加权聚合信息）和一个 FFN（Feed-Forward Network，前馈网络：对每个 token 独立做的两层全连接加非线性），所有 token（token：文本经 tokenizer 切分后的最小单位，可以是一个词、子词或字符）可以互相关注（双向注意力：每个 token 都能看到前面和后面的所有 token）
+- **Decoder**（解码器：负责"写出"输出）：基于 Encoder 的输出，自回归地（autoregressive：把上一步的输出接回输入，一步步预测下一个 token）生成目标序列。每层包含一个带因果掩码的 Self-Attention（因果掩码/causal mask：把"未来"位置的分数置为负无穷，使每个 token 只能看到自己和左边的 token）、一个 Cross-Attention（交叉注意力：Q 来自 Decoder 当前序列，K、V 来自 Encoder 的输出）和一个 FFN
 
 这种 Encoder-Decoder 结构最初是为机器翻译设计的——Encoder 理解源语言，Decoder 生成目标语言。
 
@@ -71,31 +71,31 @@ Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子�
 
 GPT 系列的成功证明了一个关键洞察：**只用 Decoder 就够了**。当前几乎所有主流大语言模型——GPT、LLaMA、Mistral、Qwen、DeepSeek——都采用 Decoder-only 架构，砍掉了 Encoder 和 Cross-Attention，只保留带因果掩码的 Self-Attention。
 
-整体结构可以概括为三段式——**输入层、N 层 Decoder Block 堆叠、输出层**：
+整体结构可以概括为三段式——**输入层（Embedding 查表：把 token id 映射成向量）、N 层 Decoder Block 堆叠、输出层（LM Head：把隐藏向量映射回词表大小的打分）**：
 
 <img src="/AIInfraGuide/images/Decoder-only.png" alt="Transformer原始架构（Encoder-Decoder）" style="max-width: 90%; display: block; margin: 0 auto;" />
 
 整个模型的核心就是中间那 N 层 Decoder Block 的反复堆叠。每个 Block 的结构完全相同，包含两个子模块：
 
-- **Masked Self-Attention**：让每个 token 从前面的 token 中聚合信息（第 3 节详解）
-- **FFN**：对每个 token 的信息做独立的非线性变换（第 4 节详解）
+- **Masked Self-Attention**（Masked = 带因果掩码，只能看到左侧上下文）：让每个 token 从前面的 token 中聚合信息（第 3 节详解）
+- **FFN**（Feed-Forward Network，前馈网络）：对每个 token 的信息做独立的非线性变换（第 4 节详解）
 
-每个子模块前有 **LayerNorm** 归一化（第 6 节详解），后有**残差连接**把子模块输入直接加回来（第 6 节详解）。位置信息通过 **RoPE** 在 Attention 计算时注入（第 5 节详解）。
+每个子模块前有 **LayerNorm**（层归一化：把每个 token 的特征向量拉回均值 0、方差 1 的尺度）归一化（第 6 节详解），后有**残差连接**（residual connection：把子模块的输入原样加回输出，给梯度留一条直通路径）把子模块输入直接加回来（第 6 节详解）。位置信息通过 **RoPE**（Rotary Position Embedding，旋转位置编码：用旋转 Q、K 向量的方式编码相对位置）在 Attention 计算时注入（第 5 节详解）。
 
-这里你可能会有个疑问：为啥这个 Decoder-only 架构中的 Decoder块 和 Encoder-Decoder 架构中的Decoder块不一样，这就是后面将会讲的 Pre-Norm vs Post-Norm 区别。
+这里你可能会有个疑问：为啥这个 Decoder-only 架构中的 Decoder块 和 Encoder-Decoder 架构中的Decoder块不一样，这就是后面将会讲的 Pre-Norm vs Post-Norm（Pre-Norm：先归一化再送进子层；Post-Norm：先算子层、加残差，最后才归一化）区别。
 
 ### 2.3 三种架构变体的对比
 
 | 架构 | 代表模型 | 注意力方式 | 典型应用 |
 |------|---------|-----------|---------|
-| Encoder-only | BERT、RoBERTa | 双向注意力（每个 token 看所有 token） | 文本分类、NER、信息抽取 |
-| Encoder-Decoder | T5、BART、原始 Transformer | Encoder 双向 + Decoder 因果 + Cross-Attention | 翻译、摘要、Seq2Seq 任务 |
-| Decoder-only | GPT、LLaMA、Mistral、Qwen | 因果注意力（每个 token 只看前面的 token） | 文本生成、对话、代码生成 |
+| Encoder-only（只有编码器） | BERT、RoBERTa | 双向注意力（每个 token 看所有 token） | 文本分类、NER（Named Entity Recognition，命名实体识别）、信息抽取 |
+| Encoder-Decoder（编码器+解码器） | T5、BART、原始 Transformer | Encoder 双向 + Decoder 因果 + Cross-Attention | 翻译、摘要、Seq2Seq（Sequence-to-Sequence，序列到序列）任务 |
+| Decoder-only（只有解码器） | GPT、LLaMA、Mistral、Qwen | 因果注意力（每个 token 只看前面的 token） | 文本生成、对话、代码生成 |
 
 Decoder-only 之所以成为大模型的主流选择，核心原因有两个：
 
-1. **统一的训练目标**：所有任务都可以转化为"预测下一个 token"，不需要针对不同任务设计不同的架构
-2. **工程简洁性**：只有一种 Block 结构，推理时的 KV Cache 管理、并行策略都更简单直接
+1. **统一的训练目标**（next-token prediction：预测下一个 token）：所有任务都可以转化为"预测下一个 token"，不需要针对不同任务设计不同的架构
+2. **工程简洁性**：只有一种 Block 结构，推理时的 KV Cache（KV 缓存：把历史 token 的 K、V 存在显存里复用，第 8 节详解）管理、并行策略都更简单直接
 
 > 本文后续所有内容都围绕 **Decoder-only 架构**展开——这正是 AI Infra 工程师日常打交道最多的结构。
 
@@ -112,7 +112,7 @@ Self-Attention 是 Transformer 的核心，也是计算量和显存消耗最密�
 > 句子 A：*The bank of the river.*（河边）
 > 句子 B：*Money in the bank.*（银行）
 
-同一个词 "bank" 在两句话里含义截然不同。机器翻译时如何判断？答案是**看上下文中的其他词**：句子 A 里 "river"（河流）权重最高，句子 B 里 "money"（钱）权重最高。这种"让每个词去关注其他词、用相关程度加权汇总语义"的机制，就是 Self-Attention。
+同一个词 "bank" 在两句话里含义截然不同。机器翻译时如何判断？答案是**看上下文中的其他词**：句子 A 里 "river"（河流）权重最高，句子 B 里 "money"（钱）权重最高。这种"让每个词去关注其他词、用相关程度加权汇总语义"的机制，就是 Self-Attention（自注意力：序列内部每个位置都去"看"其他位置，按相关程度加权融合信息）。
 
 用大白话说：**Attention 就是让句子中的每个词去"关注"其他所有词，然后根据关注程度加权汇总信息，从而得到一个融合了上下文的"新含义"。**
 
@@ -122,15 +122,15 @@ Self-Attention 是 Transformer 的核心，也是计算量和显存消耗最密�
 - **Key（K）**：索引/标题——每个词用来被别人匹配的标识
 - **Value（V）**：实际内容——匹配成功后要传递的信息
 
-在 Self-Attention 中，序列里的每个 token 都**同时**扮演这三种角色：它既是提问者（生成 Q），也是被查询的索引（生成 K），还是信息的提供者（生成 V）。通过 Q 和 K 的匹配来计算"注意力权重"，再用这些权重对 V 做加权求和，就完成了信息的聚合。
+在 Self-Attention 中，序列里的每个 token 都**同时**扮演这三种角色：它既是提问者（生成 Q），也是被查询的索引（生成 K），还是信息的提供者（生成 V）。通过 Q 和 K 的匹配（通常用点积：两个向量越相似，内积越大）来计算"注意力权重"（attention weight：0~1 之间的相关程度系数），再用这些权重对 V 做加权求和（weighted sum：权重越大，该向量对结果的贡献越大），就完成了信息的聚合。
 
-💡 **提示**："银行"还是"河岸"的歧义问题，RNN 时代需要把前面所有词的信息按顺序一步步传递过来才能解决；Self-Attention 则让所有词在同一步内直接互相"比对"，长距离依赖不再衰减。
+💡 **提示**："银行"还是"河岸"的歧义问题，RNN（循环神经网络：按顺序逐个读 token，信息要沿时间步一路传递下去）时代需要把前面所有词的信息按顺序一步步传递过来才能解决；Self-Attention 则让所有词在同一步内直接互相"比对"，长距离依赖不再衰减。
 
 ### 3.2 计算过程：从输入到输出的完整流程
 
-假设我们有一个长度为 $N$ 的序列，每个 token 用一个 $d$ 维向量表示，输入矩阵 $X$ 的形状为 $(N, d)$。
+假设我们有一个长度为 $N$ 的序列，每个 token 用一个 $d$ 维向量（embedding 向量：一串浮点数，用来表示这个 token 的语义）表示，输入矩阵 $X$ 的形状为 $(N, d)$（$N$ 行是 $N$ 个 token，$d$ 列是每个 token 的特征维度）。
 
-**第一步：线性投影生成 Q、K、V**
+**第一步：线性投影（linear projection：乘一个权重矩阵，把向量变换到新的表示空间）生成 Q、K、V**
 
 输入 X 分别乘以三个权重矩阵，得到 Query、Key、Value：
 
@@ -140,11 +140,11 @@ $$
 
 其中 $X \in \mathbb{R}^{N \times d}$，$W_Q, W_K, W_V \in \mathbb{R}^{d \times d}$，输出均为 $(N, d)$。
 
-其中 $W_Q$、$W_K$、$W_V$ 是可学习的参数矩阵，形状都是 $(d, d)$。这三次矩阵乘法就是三次 GEMM 操作——后续 CUDA 优化和张量并行的核心对象之一。
+其中 $W_Q$、$W_K$、$W_V$ 是可学习的参数矩阵，形状都是 $(d, d)$。这三次矩阵乘法就是三次 GEMM（General Matrix Multiply，通用矩阵乘法：GPU 上最基础、最吃算力的运算）操作——后续 CUDA 优化和张量并行的核心对象之一。
 
 **第二步：计算注意力分数**
 
-用 Q 和 K 的内积来衡量每对 token 之间的"匹配度"：
+用 Q 和 K 的内积（dot product：对应分量相乘再求和，用来衡量两个向量的相似度）来衡量每对 token 之间的"匹配度"：
 
 $$
 S = QK^\top \in \mathbb{R}^{N \times N}
@@ -160,7 +160,7 @@ $$
 S_{\text{scaled}} = \frac{S}{\sqrt{d_k}}
 $$
 
-为什么要缩放？直觉上说，当维度 $d_k$ 很大时，Q 和 K 的内积值会变得很大（因为是 $d_k$ 个分量相加），导致 softmax 的输入值差异悬殊。softmax 对大数值非常敏感——输入差距一大，输出就会"极化"成接近 one-hot 的分布，梯度几乎为零，训练就卡住了。除以 $\sqrt{d_k}$ 能把方差拉回到 1 附近，让 softmax 工作在一个梯度比较健康的区间。
+为什么要缩放？直觉上说，当维度 $d_k$ 很大时，Q 和 K 的内积值会变得很大（因为是 $d_k$ 个分量相加），导致 softmax（把一组实数归一化成"和为 1 的概率分布"的函数）的输入值差异悬殊。softmax 对大数值非常敏感——输入差距一大，输出就会"极化"成接近 one-hot（只有一个位置为 1、其余全为 0）的分布，梯度几乎为零，训练就卡住了。除以 $\sqrt{d_k}$ 能把方差（variance：数值的离散程度）拉回到 1 附近，让 softmax 工作在一个梯度比较健康的区间。
 
 **第四步：Softmax 归一化**
 
@@ -172,7 +172,7 @@ $$
 
 $A[i][j]$ 现在表示：第 $i$ 个 token 分配给第 $j$ 个 token 的注意力权重，每行之和为 1。
 
-> AI Infra 关联：Softmax 是一个看似简单但在高性能场景下需要精心优化的算子。标准实现需要对每行做两遍扫描（第一遍求最大值和指数和，第二遍归一化），Online Softmax 算法将其合并为一遍扫描，FlashAttention 正是基于此实现了 Attention 的高效融合。
+> AI Infra 关联：Softmax 是一个看似简单但在高性能场景下需要精心优化的算子。标准实现需要对每行做两遍扫描（第一遍求最大值和指数和，第二遍归一化），Online Softmax（流式 softmax：边读数据边更新"当前最大值 + 累加和"，全程只扫一遍）算法将其合并为一遍扫描，FlashAttention 正是基于此实现了 Attention 的高效融合。
 
 **第五步：加权求和**
 
@@ -190,7 +190,7 @@ $$
 \text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right) V
 $$
 
-**第六步：输出投影**
+**第六步：输出投影（output projection：把拼接回来的结果再混合一次，映射回模型隐藏维度）**
 
 最后还要过一个输出投影矩阵 $W_O$：
 
@@ -206,26 +206,26 @@ $W_O$ 将多头拼接后的结果映射回模型的隐藏维度（下一节详�
 
 关键一步是 $QK^T$，形状为 $(N, d) \times (d, N)$，结果是一个 $(N, N)$ 矩阵。这一步的：
 
-- **计算量**：$O(N^2 \cdot d)$——$N^2$ 个元素，每个元素需要 $d$ 次乘加
+- **计算量**：$O(N^2 \cdot d)$——$N^2$ 个元素，每个元素需要 $d$ 次乘加（乘加/FMA：a×b+c 一条指令完成，是 GEMM 的基本操作）
 - **显存占用**：$O(N^2)$——需要存储完整的 $N \times N$ 注意力矩阵
 
 类似地，$A \cdot V$ 的形状是 $(N, N) \times (N, d)$，计算量也是 $O(N^2 \cdot d)$。
 
 所以 Self-Attention 的总复杂度是 $O(N^2 \cdot d)$，通常简写为 $O(N^2)$（因为 $d$ 是模型的固定常数）。
 
-这意味着什么？当序列长度 $N$ 从 2K 增加到 128K 时，计算量和注意力矩阵的显存占用增长了 $(128K/2K)^2 =$ **4096 倍**。这就是为什么长上下文支持如此困难。
+这意味着什么？当序列长度 $N$ 从 2K 增加到 128K（2K = 2048、128K = 131072 个 token）时，计算量和注意力矩阵的显存占用增长了 $(128K/2K)^2 =$ **4096 倍**。这就是为什么长上下文支持如此困难。
 
-> AI Infra 关联：这个 $O(N^2)$ 的显存瓶颈直接催生了 **FlashAttention**。标准实现需要把完整的 $N \times N$ 注意力矩阵写入 HBM（GPU 的高带宽显存），而 FlashAttention 通过 tiling（分块计算）+ online softmax，每次只在片上 SRAM 中计算一小块注意力 tile，用完即丢弃，完整的 $N \times N$ 矩阵从不写回 HBM。这样额外显存从 $O(N^2)$ 降到 $O(N)$，HBM 访问量从 $\Theta(N^2)$ 降到 $\Theta(N^2 d^2 / M)$（$M$ 为 SRAM 大小，$d^2$ 远小于 $M$）——仍随 $N^2$ 增长，但常数大幅减小。计算量没变，但显存访问量大幅减少——这正是"Memory-aware"优化的核心思想。
+> AI Infra 关联：这个 $O(N^2)$ 的显存瓶颈直接催生了 **FlashAttention**。标准实现需要把完整的 $N \times N$ 注意力矩阵写入 HBM（High Bandwidth Memory，高带宽显存：GPU 的主显存），而 FlashAttention 通过 tiling（分块计算）+ online softmax，每次只在片上 SRAM（Shared Memory / 片上缓存：容量小但带宽极高）中计算一小块注意力 tile，用完即丢弃，完整的 $N \times N$ 矩阵从不写回 HBM。这样额外显存从 $O(N^2)$ 降到 $O(N)$，HBM 访问量从 $\Theta(N^2)$ 降到 $\Theta(N^2 d^2 / M)$（$M$ 为 SRAM 大小，$d^2$ 远小于 $M$）——仍随 $N^2$ 增长，但常数大幅减小。计算量没变，但显存访问量大幅减少——这正是"Memory-aware"（访存感知：按数据搬运成本而不是计算量来设计算法）优化的核心思想。
 
 ### 3.4 Multi-Head Attention：为什么要多头
 
-上面描述的是单头 Attention。实际的 Transformer 使用 **Multi-Head Attention（MHA）**：把 Q、K、V 沿特征维度切分成多个"头"，每个头独立做 Attention，最后把结果拼接起来。
+上面描述的是单头 Attention。实际的 Transformer 使用 **Multi-Head Attention（MHA，多头注意力）**：把 Q、K、V 沿特征维度（特征维度：向量里分量的个数）切分成多个"头"，每个头独立做 Attention，最后把结果拼接起来。
 
 白话解释：一个头只能关注一种"关系模式"（比如语法依赖），多个头就能同时关注多种关系（语法、语义、位置关系等），就像多个人从不同角度看同一个问题，最后综合意见。
 
 具体来说，假设模型隐藏维度 $d_{model} = 4096$，头数 $h = 32$，则每个头的维度 $d_k = d_{model} / h = 128$。
 
-**数学定义（每个 head 拥有独立投影）**：从严谨的数学角度看，每个 head $i$ 都拥有自己一组独立的可学习投影矩阵 $W_Q^{(i)}, W_K^{(i)}, W_V^{(i)} \in \mathbb{R}^{4096 \times 128}$，分别计算：
+**数学定义（每个 head 拥有独立投影）**：从严谨的数学角度看，每个 head $i$ 都拥有自己一组独立的可学习（learnable：数值由训练学出来，不是手工设定）投影矩阵 $W_Q^{(i)}, W_K^{(i)}, W_V^{(i)} \in \mathbb{R}^{4096 \times 128}$，分别计算：
 
 $$
 Q_i = X \cdot W_Q^{(i)} \in \mathbb{R}^{N \times 128}, \quad i = 1, 2, \ldots, 32
@@ -233,13 +233,13 @@ $$
 
 每个 head 的投影矩阵不同，因此 32 个 head 是从同一个输入 $X$ 中学习到 **32 个不同的表示子空间**——而不是简单地把一个 $Q$ 切成 32 段。这是"多头"能捕捉多种关系模式的本质原因。
 
-**工程实现（合并为一次大 GEMM）**：在实现时，为了让 GPU 一次 GEMM 同时算出所有 head 的 $Q$，会把 32 个 $W_Q^{(i)}$ 沿列方向拼接为一个大矩阵：
+**工程实现（合并为一次大 GEMM）**：在实现时，为了让 GPU 一次 GEMM 同时算出所有 head 的 $Q$，会把 32 个 $W_Q^{(i)}$ 沿列方向拼接（concatenation：把多个矩阵在列方向并排拼成一个宽矩阵）为一个大矩阵：
 
 $$
 W_Q = [W_Q^{(1)}, W_Q^{(2)}, \ldots, W_Q^{(32)}] \in \mathbb{R}^{4096 \times 4096}
 $$
 
-由分块矩阵乘法的性质，$X \cdot W_Q$ 的结果在列方向上正好就是 $[Q_1, Q_2, \ldots, Q_{32}]$，因此一次大矩阵乘法 + 一次 reshape，就等价于 32 次独立投影：
+由分块矩阵乘法（block matrix multiplication：大矩阵分块后相乘，结果等于各分块分别相乘再拼起来）的性质，$X \cdot W_Q$ 的结果在列方向上正好就是 $[Q_1, Q_2, \ldots, Q_{32}]$，因此一次大矩阵乘法 + 一次 reshape（重塑：只改张量的形状，不改变数据本身），就等价于 32 次独立投影：
 
 $$
 Q = X \cdot W_Q \quad (N, 4096) \times (4096, 4096) = (N, 4096)
@@ -249,7 +249,7 @@ $$
 Q_{\text{heads}} = Q.\text{reshape}(N, 32, 128) \quad \text{拆回 32 个 head}
 $$
 
-> 关键点：reshape **不是**把一个统一的 $Q$ 简单切成 32 段，而是把"32 个 head 并行投影后被 GEMM 合并存放在一起的结果"重新拆开。数学上是 32 个独立投影，工程上合并成一次 GEMM——两者完全等价。
+> 关键点：reshape **不是**把一个统一的 $Q$ 简单切成 32 段，而是把"32 个 head 并行投影后被 GEMM 合并存放在一起的结果"重新拆开。数学上是 32 个独立投影，工程上合并成一次 GEMM——两者完全等价（这就是"数学定义"和"工程实现"分开讲的原因）。
 
 同理处理 K 和 V。每个头独立计算 Attention：
 
@@ -275,21 +275,21 @@ $$
 - $W_O$：$(4096, 4096)$，$16M$ 参数
 - 合计：$4 \cdot d_{model}^2 = 64M$ **参数**
 
-> AI Infra 关联：多头结构天然适合**张量并行（Tensor Parallelism）**。32 个头可以均匀分配到多张 GPU 上——比如 4 张卡各处理 8 个头，每张卡只需要 1/4 的 QKV 权重和计算量。这就是 Megatron-LM 张量并行的核心思想：沿着"头"的维度切分 Attention 模块。切分之后只需要一次 AllReduce 通信就能将各卡的部分结果汇总。
+> AI Infra 关联：多头结构天然适合**张量并行（Tensor Parallelism）**。32 个头可以均匀分配到多张 GPU 上——比如 4 张卡各处理 8 个头，每张卡只需要 1/4 的 QKV 权重和计算量。这就是 Megatron-LM 张量并行的核心思想：沿着"头"的维度切分 Attention 模块。切分之后只需要一次 AllReduce（集合通信原语：所有卡把各自的部分结果相加，再广播回每张卡）通信就能将各卡的部分结果汇总。
 >
-> 此外，Attention 头数的变种——**MQA（Multi-Query Attention）** 让所有头共享一组 KV、**GQA（Grouped-Query Attention）** 让若干头共享一组 KV——直接影响 KV Cache 的大小和张量并行的切分方式，是推理优化中的核心概念。
+> 此外，Attention 头数的变种——**MQA（Multi-Query Attention，多查询注意力：所有头共享一组 K、V）** 让所有头共享一组 KV、**GQA（Grouped-Query Attention，分组查询注意力：每 g 个头共享一组 K、V）** 让若干头共享一组 KV——直接影响 KV Cache 的大小和张量并行的切分方式，是推理优化中的核心概念。
 
 ---
 
 ## 4. 前馈网络（FFN）
 
-Attention 负责"信息交互"——让 token 之间互相传递信息。但仅靠信息交互还不够，模型还需要对每个 token 的信息做"深度加工"。这就是前馈网络（Feed-Forward Network，FFN）的工作。
+Attention 负责"信息交互"——让 token 之间互相传递信息。但仅靠信息交互还不够，模型还需要对每个 token 的信息做"深度加工"。这就是前馈网络（Feed-Forward Network，FFN，也叫 MLP/多层感知机）的工作。
 
 打个比方：Attention 像一场圆桌会议，大家互相交换意见；FFN 则是会后每个人回到自己工位上，独立消化吸收这些信息并形成自己的判断。FFN 对每个 token 独立地做非线性变换，不涉及 token 之间的交互。
 
 ### 4.1 结构：两层线性变换 + 激活函数
 
-标准 FFN 的结构非常简洁——先"升维"再"降维"，中间夹一个非线性激活函数：
+标准 FFN 的结构非常简洁——先"升维"再"降维"，中间夹一个非线性激活函数（activation function：夹在两层线性变换之间的非线性函数；没有它，多层线性层叠起来仍然等价于一层）：
 
 $$
 \text{FFN}(x) = \text{activation}(x W_1 + b_1) W_2 + b_2 = h W_2 + b_2
@@ -310,7 +310,7 @@ $$\text{activate} : (N,\ 11008) \quad \text{非线性变换}$$
 
 $$h W_2 : (N, 11008) \times (11008, 4096) = (N, 4096) \quad \text{降维}$$
 
-注意：实际的 LLaMA 等模型使用 `SwiGLU` 激活函数（下面会讲），中间维度是 $(2/3) \times 4 \times d_{model} = 11008$ 而非简单的 $4 \times d_{model}$，这是为了在引入门控机制后保持总参数量基本不变。
+注意：实际的 LLaMA 等模型使用 `SwiGLU` 激活函数（下面会讲），中间维度是 $(2/3) \times 4 \times d_{model} = 11008$ 而非简单的 $4 \times d_{model}$，这是为了在引入门控机制（gating：用一路"阀门"的值逐元素缩放另一路信息）后保持总参数量基本不变。
 
 ### 4.2 参数量分析：为什么 FFN 是模型参数的大头
 
@@ -326,13 +326,13 @@ $$h W_2 : (N, 11008) \times (11008, 4096) = (N, 4096) \quad \text{降维}$$
 
 这个比例有重要的工程含义：
 
-> AI Infra 关联：由于 FFN 的参数量占大头，在做张量并行时，FFN 的切分方式直接影响通信开销。Megatron-LM 将 $W_1$ 按列切分、$W_2$ 按行切分，使得中间结果不需要 AllReduce，只在最后做一次 AllReduce——这种切分方式正是利用了 FFN 的"先升维后降维"结构。在混合专家模型（MoE）中，FFN 进一步被拆分为多个"专家"，引入了 Expert Parallelism 这一新的并行维度。
+> AI Infra 关联：由于 FFN 的参数量占大头，在做张量并行时，FFN 的切分方式直接影响通信开销。Megatron-LM 将 $W_1$ 按列切分、$W_2$ 按行切分，使得中间结果不需要 AllReduce，只在最后做一次 AllReduce——这种切分方式正是利用了 FFN 的"先升维后降维"结构。在混合专家模型（MoE，Mixture of Experts：把一个大 FFN 拆成多个小"专家"，每个 token 只路由到其中 top-k 个）中，FFN 进一步被拆分为多个"专家"，引入了 Expert Parallelism（专家并行：把不同专家放到不同 GPU 上）这一新的并行维度。
 
 ### 4.3 激活函数activation演进：ReLU → GELU → SwiGLU
 
 激活函数看似是一个小细节，但它的选择直接影响模型的训练稳定性和最终效果。
 
-**ReLU（Rectified Linear Unit）**
+**ReLU（Rectified Linear Unit，修正线性单元：负数一律截断为 0）**
 
 $$
 \text{ReLU}(x) = \max(0, x)
@@ -340,7 +340,7 @@ $$
 
 最经典的激活函数，简单高效。问题在于：当输入为负时输出恒为 0，对应的神经元"永久死亡"，丢失了信息。
 
-**GELU（Gaussian Error Linear Unit）**
+**GELU（Gaussian Error Linear Unit，高斯误差线性单元：按"该值有多大"的概率平滑放行）**
 
 $$
 \text{GELU}(x) = x \cdot \Phi(x)
@@ -350,17 +350,17 @@ $$
 
 直觉上说，GELU 不是像 ReLU 那样粗暴地"开/关"，而是根据输入值的大小给一个平滑的"通过概率"——值越大越可能通过，值越小越可能被抑制，但不会完全归零。GPT 系列和 BERT 都使用 GELU。
 
-**SwiGLU（Swish-Gated Linear Unit）**
+**SwiGLU（Swish-Gated Linear Unit，用 Swish 做门控的线性单元）**
 
 $$
 \text{FFN}_\text{SwiGLU}(x) = \bigl(\text{Swish}(x W_\text{gate}) \odot (x W_\text{up})\bigr) W_\text{down}
 $$
 
-其中 $\text{Swish}(x) = x \cdot \sigma(x)$，$\sigma$ 为 sigmoid 函数，$\odot$ 表示逐元素乘法。
+其中 $\text{Swish}(x) = x \cdot \sigma(x)$，$\sigma$ 为 sigmoid 函数（把任意实数压到 0~1 的 S 形函数），$\odot$ 表示逐元素乘法（element-wise：两个同形状张量对应位置相乘）。
 
-SwiGLU 是目前大模型的主流选择（LLaMA、Mistral 等均采用）。它引入了一个**门控机制**：用一个独立的"门"矩阵 $W_{gate}$ 来控制信息的通过量，而不是简单地对所有维度施加相同的激活函数。代价是多了一个 $W_{gate}$ 矩阵（因此 FFN 从两个矩阵变成三个：$W_{gate}$、$W_{up}$、$W_{down}$），但实验表明效果更好。
+SwiGLU 是目前大模型的主流选择（LLaMA、Mistral 等均采用）。它引入了一个**门控机制**：用一个独立的"门"矩阵 $W_{gate}$（gating：一路算"开多大"，一路算"内容是什么"，两者逐元素相乘，相当于给每个维度单独装了个阀门）来控制信息的通过量，而不是简单地对所有维度施加相同的激活函数。代价是多了一个 $W_{gate}$ 矩阵（因此 FFN 从两个矩阵变成三个：$W_{gate}$、$W_{up}$、$W_{down}$），但实验表明效果更好。
 
-> AI Infra 关联：SwiGLU 的三矩阵结构（$W_{gate}$、$W_{up}$、$W_{down}$）与标准 FFN 的两矩阵结构不同，在做 CUDA kernel 融合和张量并行切分时需要单独处理。比如 $W_{gate}$ 和 $W_{up}$ 可以合并为一次 GEMM 来提升 GPU 利用率。
+> AI Infra 关联：SwiGLU 的三矩阵结构（$W_{gate}$、$W_{up}$、$W_{down}$）与标准 FFN 的两矩阵结构不同，在做 CUDA kernel 融合（kernel fusion：把多个小算子合成一个 kernel，省掉显存往返和 kernel 启动开销）和张量并行切分时需要单独处理。比如 $W_{gate}$ 和 $W_{up}$ 可以合并为一次 GEMM 来提升 GPU 利用率。
 
 ---
 
@@ -374,11 +374,11 @@ SwiGLU 是目前大模型的主流选择（LLaMA、Mistral 等均采用）。它
 
 你可以做一个思想实验：把句子"猫追狗"中的三个 token 打乱成"狗猫追"，只要 Q、K、V 的值不变，Attention 的计算结果完全一样。用数学术语说，Attention 操作对输入序列是**排列等变的（permutation equivariant）**——你怎么打乱输入顺序，输出就跟着同样打乱，但每个 token 聚合到的信息不会变。
 
-但语言显然是有顺序的！"猫追狗"和"狗追猫"意思完全不同。所以我们必须想办法把位置信息注入到 Transformer 中。
+但语言显然是有顺序的！"猫追狗"和"狗追猫"意思完全不同。所以我们必须想办法把位置信息（position：token 在序列里排第几）注入到 Transformer 中。
 
 ### 5.2 Sinusoidal 位置编码：原始论文方案
 
-"Attention Is All You Need" 论文提出了一种优雅的方案：用不同频率的正弦/余弦函数为每个位置生成一个独特的编码向量，**直接加到 token 的 embedding 上**。
+"Attention Is All You Need" 论文提出了一种优雅的方案：用不同频率（frequency：变化的快慢，高频变化快、低频变化慢）的正弦/余弦函数为每个位置生成一个独特的编码向量，**直接加到 token 的 embedding 上**。
 
 $$
 \text{PE}(\text{pos}, 2i) = \sin\left(\frac{\text{pos}}{10000^{2i/d}}\right)
@@ -398,7 +398,7 @@ $$
 
 **局限**：
 - 位置信息是"加"在 embedding 上的，在深层网络中可能被逐渐稀释
-- 难以有效外推到训练时未见过的长度
+- 难以有效外推（extrapolation：用在训练时没见过的、更长的序列上）到训练时未见过的长度
 
 ### 5.3 RoPE（旋转位置编码）：当前大模型的主流选择
 
@@ -406,7 +406,7 @@ RoPE（Rotary Position Embedding，旋转位置编码）是目前几乎所有主
 
 **核心思想**：不在 embedding 层注入位置信息，而是在计算 Attention 时，通过**旋转** Q 和 K 向量来编码位置。
 
-具体做法是把 Q 和 K 向量的每两个相邻维度看作二维平面上的坐标，然后根据 token 的位置按特定角度旋转这个二维向量：
+具体做法是把 Q 和 K 向量的每两个相邻维度看作二维平面上的坐标，然后根据 token 的位置按特定角度旋转这个二维向量（旋转矩阵：保持向量长度不变、只改变方向的线性变换）：
 
 $$
 q_{2i}^{\prime} = q_{2i} \cos(\text{pos} \cdot \theta_i) - q_{2i+1} \sin(\text{pos} \cdot \theta_i)
@@ -418,7 +418,7 @@ $$
 
 其中 $\theta_i = \dfrac{1}{10000^{2i/d}}$ 是与 Sinusoidal 类似的频率参数，K 向量做同样的旋转。
 
-这样做的关键性质是：**旋转后的 Q 和 K 做内积时，结果只依赖于两个 token 的相对位置差**，而不是绝对位置。数学上可以证明：
+这样做的关键性质是：**旋转后的 Q 和 K 做内积时，结果只依赖于两个 token 的相对位置差**（relative position：两个 token 相隔多远，而不是各自排第几），而不是绝对位置。数学上可以证明：
 
 $$
 \langle \text{RoPE}(q, m), \text{RoPE}(k, n) \rangle = f(q, k, m - n)
@@ -431,9 +431,9 @@ $$
 - 相对位置编码，天然支持变长输入
 - 不引入额外参数
 - 与线性 Attention 等变种兼容
-- 外推性优于 Sinusoidal（配合 NTK-aware 等插值方法可以扩展上下文长度）
+- 外推性优于 Sinusoidal（配合 NTK-aware、YaRN 等插值/频率缩放方法可以扩展上下文长度）
 
-> AI Infra 关联：RoPE 的旋转操作（本质是逐元素乘加）计算量不大但调用频繁，通常会被融合到 Attention kernel 中一并完成，避免单独 launch 一个 kernel 的开销。在长上下文场景中，RoPE 的频率参数调整（如 NTK-aware Scaling、YaRN 等）直接影响模型能支持的最大序列长度，这与 KV Cache 管理和显存规划密切相关。
+> AI Infra 关联：RoPE 的旋转操作（本质是逐元素乘加）计算量不大但调用频繁，通常会被融合到 Attention kernel 中一并完成，避免单独 launch（启动）一个 kernel 的开销。在长上下文场景中，RoPE 的频率参数调整（如 NTK-aware Scaling：按 NTK 理论放大低频、缩小高频的缩放方式；YaRN：分段插值 + 温度缩放的外推方案）直接影响模型能支持的最大序列长度，这与 KV Cache 管理和显存规划密切相关。
 
 ---
 
@@ -441,7 +441,7 @@ $$
 
 ### 6.1 残差连接：让梯度畅通无阻
 
-残差连接（Residual Connection）的思想来自 ResNet，结构极其简单：
+残差连接（Residual Connection：输出 = 输入 + 子层输出，这个思想最先由 ResNet 在图像领域普及）的结构极其简单：
 
 $$
 \text{output} = x + \text{SubLayer}(x)
@@ -465,7 +465,7 @@ $$
 
 **1️⃣ 解决深层网络训练困难**
 
-Transformer 通常有几十层（LLaMA-2 有 32 层，GPT-4 据传有上百层）。如果没有残差连接，信号传播路径为 $x \to F_1 \to F_2 \to F_3 \to \cdots$，梯度在反向传播时需要经过层层链式乘法，很容易衰减到接近零（梯度消失），深层网络就无法有效训练。
+Transformer 通常有几十层（LLaMA-2 有 32 层，GPT-4 据传有上百层）。如果没有残差连接，信号传播路径为 $x \to F_1 \to F_2 \to F_3 \to \cdots$，梯度在反向传播时需要经过层层链式乘法（chain rule：梯度按链式法则逐层相乘），很容易衰减到接近零（梯度消失/gradient vanishing），深层网络就无法有效训练。
 
 有残差连接后，传播路径变为 $x \to F \to +x \to F \to +x \to \cdots$，梯度可以直接"走捷径"：
 
@@ -477,7 +477,7 @@ $$
 
 **2️⃣ 让模型更容易学习恒等映射**
 
-理想情况下，如果某一层不需要做任何变换，只要学到 $F(x) = 0$，输出就等于输入 $y = x$。这意味着网络可以自动"跳过"不需要的层，而不必费力学习一个恒等变换。
+理想情况下，如果某一层不需要做任何变换，只要学到 $F(x) = 0$，输出就等于输入 $y = x$。这意味着网络可以自动"跳过"不需要的层，而不必费力学习一个恒等映射（identity mapping：输出等于输入的映射，$f(x)=x$）。
 
 **3️⃣ 信息不丢失**
 
@@ -485,7 +485,7 @@ $$
 
 ### 6.2 LayerNorm：稳定训练的归一化操作
 
-LayerNorm（Layer Normalization）对每个 token 的特征向量做归一化——减去均值、除以标准差，再通过可学习的缩放参数 $\gamma$ 和偏移参数 $\beta$ 恢复表达能力：
+LayerNorm（Layer Normalization，层归一化）对每个 token 的特征向量做归一化——减去均值（mean：这一行所有分量的平均值）、除以标准差（standard deviation：分量相对均值的离散程度），再通过可学习的缩放参数 $\gamma$ 和偏移参数 $\beta$ 恢复表达能力：
 
 $$
 \text{LayerNorm}(x) = \gamma \cdot \frac{x - \mu}{\sqrt{\sigma^2 + \epsilon}} + \beta
@@ -524,13 +524,13 @@ $$
 
 | 维度 | Post-Norm | Pre-Norm |
 |------|-----------|----------|
-| 训练稳定性 | 深层模型容易梯度爆炸，需要精心的学习率 warmup | 梯度流更稳定，对超参数不敏感 |
+| 训练稳定性 | 深层模型容易梯度爆炸，需要精心的学习率 warmup（预热：学习率从很小逐步升到目标值，避免一开始步子迈太大） | 梯度流更稳定，对超参数不敏感 |
 | 最终效果 | 理论上略好（如果能训稳的话） | 略低但差距不大 |
 | 工程友好度 | 需要更多调参经验 | "开箱即用"，适合大规模训练 |
 
-实际工程中，当模型规模达到数十亿参数以上时，训练稳定性远比理论上 0.x% 的效果差异重要——训练一次的成本可能是数百万美元，任何导致 loss spike 或 diverge 的风险都不可接受。这就是 Pre-Norm 成为默认选择的原因。
+实际工程中，当模型规模达到数十亿参数以上时，训练稳定性远比理论上 0.x% 的效果差异重要——训练一次的成本可能是数百万美元，任何导致 loss spike（损失突然飙高）或 diverge（训练发散，损失越训越大）的风险都不可接受。这就是 Pre-Norm 成为默认选择的原因。
 
-> AI Infra 关联：LayerNorm 虽然计算量不大，但它是一个"读写密集"的操作——需要对整个特征向量做两遍扫描（第一遍算均值和方差，第二遍归一化），频繁访问 HBM。在 CUDA 优化中，LayerNorm 通常会与前后的算子融合（比如 Residual Add + LayerNorm 融合为一个 kernel），减少 HBM 读写次数。此外，一些大模型使用 **RMSNorm**（去掉了减均值的步骤，只做方差归一化）来进一步简化计算。
+> AI Infra 关联：LayerNorm 虽然计算量不大，但它是一个"读写密集"（memory-bound：瓶颈在显存读写而不是计算）的操作——需要对整个特征向量做两遍扫描（第一遍算均值和方差，第二遍归一化），频繁访问 HBM。在 CUDA 优化中，LayerNorm 通常会与前后的算子融合（比如 Residual Add + LayerNorm 融合为一个 kernel），减少 HBM 读写次数。此外，一些大模型使用 **RMSNorm**（Root Mean Square Norm：去掉减均值，只除以均方根，少一次规约、更快）来进一步简化计算。
 
 ---
 
@@ -558,44 +558,44 @@ $$
 - batch_size $B$ = 1（简化讨论，省略 batch 维度）
 
 ```
-Input:                     (2048, 4096)
+Input:                     (2048, 4096)       # （2048 个 token，每个 4096 维）
 
 ── LayerNorm ──
-LayerNorm(Input):          (2048, 4096)       # 形状不变
+LayerNorm(Input):          (2048, 4096)       # （只归一化，形状不变）
 
 ── Masked Self-Attention ──
-Q = LN(x) * W_Q:          (2048, 4096) x (4096, 4096) = (2048, 4096)
-  → reshape:              (2048, 32, 128)     # 32 个头，每头 128 维
-K = LN(x) * W_K:          (2048, 4096) → (2048, 32, 128)
-V = LN(x) * W_V:          (2048, 4096) → (2048, 32, 128)
+Q = LN(x) * W_Q:          (2048, 4096) x (4096, 4096) = (2048, 4096)   # （一次大 GEMM 算出所有头的 Q）
+  → reshape:              (2048, 32, 128)     # （32 个头，每头 128 维 = 4096/32）
+K = LN(x) * W_K:          (2048, 4096) → (2048, 32, 128)              # （同上，K 供别人匹配）
+V = LN(x) * W_V:          (2048, 4096) → (2048, 32, 128)              # （同上，V 提供内容）
 
-Apply RoPE to Q, K:       形状不变，每头的 128 维做旋转
+Apply RoPE to Q, K:       形状不变，每头的 128 维做旋转                   # （位置信息在此注入；V 不旋转）
 
 # 每个头独立计算 Attention（以 head_i 为例）：
-S_i = Q_i * K_i^T:        (2048, 128) x (128, 2048) = (2048, 2048)
-S_i = S_i / sqrt(128):    (2048, 2048)         # scale
-S_i = S_i + mask:         (2048, 2048)         # 因果掩码
-A_i = softmax(S_i):       (2048, 2048)         # 每行和为 1
-O_i = A_i * V_i:          (2048, 2048) x (2048, 128) = (2048, 128)
+S_i = Q_i * K_i^T:        (2048, 128) x (128, 2048) = (2048, 2048)    # （打分矩阵，N×N 是 $O(N^2)$ 显存的主来源）
+S_i = S_i / sqrt(128):    (2048, 2048)         # （scale：除以 √d_k，防止 softmax 饱和）
+S_i = S_i + mask:         (2048, 2048)         # （因果掩码：上三角置 -inf）
+A_i = softmax(S_i):       (2048, 2048)         # （注意力权重，每行和为 1）
+O_i = A_i * V_i:          (2048, 2048) x (2048, 128) = (2048, 128)    # （对 V 加权求和）
 
 # 32 个头的输出拼接：
-O = concat(O_1,...,O_32):  (2048, 4096)
-Output = O * W_O:          (2048, 4096) x (4096, 4096) = (2048, 4096)
+O = concat(O_1,...,O_32):  (2048, 4096)        # （拼回 d_model 维）
+Output = O * W_O:          (2048, 4096) x (4096, 4096) = (2048, 4096) # （输出投影，混合各头信息）
 
 ── Residual Add ──
-h = Input + Output:        (2048, 4096)
+h = Input + Output:        (2048, 4096)        # （残差：子层输入原样加回来）
 
 ── LayerNorm ──
-LayerNorm(h):              (2048, 4096)
+LayerNorm(h):              (2048, 4096)        # （Pre-Norm：进 FFN 前再归一化一次）
 
 ── FFN (SwiGLU) ──
-gate = LN(h) * W_gate:    (2048, 4096) x (4096, 11008) = (2048, 11008)
-up   = LN(h) * W_up:      (2048, 4096) x (4096, 11008) = (2048, 11008)
-mid  = Swish(gate) * up:   (2048, 11008)       # 逐元素相乘
-down = mid * W_down:       (2048, 11008) x (11008, 4096) = (2048, 4096)
+gate = LN(h) * W_gate:    (2048, 4096) x (4096, 11008) = (2048, 11008) # （门控分支：决定"放行多少"）
+up   = LN(h) * W_up:      (2048, 4096) x (4096, 11008) = (2048, 11008) # （内容分支：决定"放行什么"）
+mid  = Swish(gate) * up:   (2048, 11008)       # （逐元素相乘 ⊙，门控筛选信息）
+down = mid * W_down:       (2048, 11008) x (11008, 4096) = (2048, 4096) # （降维，压回原宽度）
 
 ── Residual Add ──
-Output = h + down:         (2048, 4096)
+Output = h + down:         (2048, 4096)        # （与输入同形状，可直接作为下一层输入）
 ```
 
 从头到尾，数据的形状始终保持 $(N, d_{model})$。这个性质非常重要——它意味着多个 Block 可以像积木一样堆叠，前一个 Block 的输出直接作为下一个 Block 的输入，维度完全兼容。
@@ -607,7 +607,7 @@ Output = h + down:         (2048, 4096)
 - num_heads = 32, head_dim = 128
 - ffn_intermediate_dim = 11008
 - num_layers = 32
-- vocab_size = 32000
+- vocab_size = 32000（词表大小：模型认识的不同 token 总数）
 
 **单个 Decoder Block 的参数量：**
 
@@ -633,21 +633,21 @@ Output = h + down:         (2048, 4096)
 | 输出头（LM Head） | $d_{model} \times$ vocab_size = $4096 \times 32000$ | ~131M |
 | **总计** | | **~6,738M ≈ 6.7B** |
 
-注意：LLaMA-2 的 Token Embedding 和 LM Head 是两套独立权重（没有 weight tying），所以 6.7B 已包含两份 131M；如果像 GPT-2 那样共享权重，则会减去一个 131M，约 6.6B。官方标注的 "7B" 是取整后的近似值。
+注意：LLaMA-2 的 Token Embedding 和 LM Head 是两套独立权重（没有 weight tying/权重共享：输入 embedding 和输出头复用同一份矩阵），所以 6.7B 已包含两份 131M；如果像 GPT-2 那样共享权重，则会减去一个 131M，约 6.6B。官方标注的 "7B" 是取整后的近似值。
 
 从参数分布可以看出：
 - **FFN 占了约 67\%**（每层 135M / 201M）
 - **Attention 占了约 33\%**（每层 67M / 201M）
 - **Embedding 占比很小**（131M / 6738M ≈ 2%）
 
-> AI Infra 关联：这个参数量的手算能力是显存规划的基础。按混合精度 + Adam 训练（ZeRO 论文口径，总计 16Ψ Bytes/param）：
+> AI Infra 关联：这个参数量的手算能力是显存规划的基础。按混合精度 + Adam（Adam：带一阶/二阶动量、按梯度尺度自适应调步长的优化器）训练（ZeRO 论文口径，总计 16Ψ Bytes/param，$\Psi$ 是参数量，每个参数 16 字节）：
 >
-> - **FP16 权重**：6.7B × 2 Bytes = **\~13.4 GB**
-> - **FP16 梯度**：6.7B × 2 Bytes = **\~13.4 GB**
-> - **Adam FP32 状态**（FP32 master 权重 + 一阶动量 m + 二阶动量 v，共 12 Bytes/param）：6.7B × 12 Bytes = **\~80.4 GB**
+> - **FP16 权重**：6.7B × 2 Bytes = **\~13.4 GB**（FP16：16 位半精度浮点，每个数 2 字节）
+> - **FP16 梯度**：6.7B × 2 Bytes = **\~13.4 GB**（反向传播算出的梯度，每参数一份）
+> - **Adam FP32 状态**（FP32 master 权重 + 一阶动量 m + 二阶动量 v，共 12 Bytes/param）：6.7B × 12 Bytes = **\~80.4 GB**（m 像"速度"，v 像"速度平方"，都是 FP32 高精度保存）
 > - **合计**：6.7B × 16 Bytes ≈ **\~107 GB**
 >
-> 这就是为什么单张 80GB A100 训不动 7B 模型——光是静态显存就已经超出，再加上 Activation 存储，几乎必须依赖 ZeRO（切分优化器状态/梯度/参数）才能完成训练。
+> 这就是为什么单张 80GB A100 训不动 7B 模型——光是静态显存就已经超出，再加上 Activation（激活值：前向计算时每层产生的中间张量，反向算梯度要用，所以必须驻留显存）存储，几乎必须依赖 ZeRO（Zero Redundancy Optimizer：把优化器状态/梯度/参数切片分散到各卡）才能完成训练。
 
 ---
 
@@ -657,7 +657,7 @@ Output = h + down:         (2048, 4096)
 
 ### 8.1 自回归生成：一次只输出一个 token
 
-大语言模型（LLM）的文本生成是**自回归**的——每一步根据前面所有已有的 token，预测下一个最可能的 token。
+大语言模型（LLM）的文本生成是**自回归**（autoregressive：把已生成的 token 接回输入，循环预测下一个）的——每一步根据前面所有已有的 token，预测下一个最可能的 token。
 
 ```
 用户输入: "人工智能的"
@@ -668,17 +668,17 @@ Step 3: "人工智能的核心" → 模型预测下一个 token → "是"
 直到生成结束符 <EOS> 或达到最大长度
 ```
 
-每一步的"预测"，其实就是把当前所有 token 送入 Transformer 做一次完整的前向传播，最后一层的输出经过 LM Head（一个 $(d_{model}, \text{vocab\_size})$ 的线性层）映射到词表大小的向量，再经过 softmax 得到每个 token 的概率分布，从中采样得到下一个 token。
+每一步的"预测"，其实就是把当前所有 token 送入 Transformer 做一次完整的前向传播，最后一层的输出经过 LM Head（语言模型输出头：一个 $(d_{model}, \text{vocab\_size})$ 的线性层）映射到词表大小的向量，再经过 softmax 得到每个 token 的概率分布，从中采样（sampling：按概率随机抽取，temperature、top-p 等都是采样策略）得到下一个 token。
 
-这种逐 token 生成的方式有一个严重的效率问题：每生成一个新 token，都需要对所有历史 token 重新计算 Attention 中的 K 和 V。如果序列长度为 $N$，生成 $N$ 个 token 的总计算量是 $O(N^3)$——因为每一步的 Attention 复杂度是 $O(\text{step}^2)$，累加起来是 $1^2 + 2^2 + \ldots + N^2 = O(N^3)$。
+这种逐 token 生成的方式有一个严重的效率问题：每生成一个新 token，都需要对所有历史 token 重新计算 Attention 中的 K 和 V。如果序列长度为 $N$，生成 $N$ 个 token 的总计算量是 $O(N^3)$——因为每一步的 Attention 复杂度是 $O(\text{step}^2)$，累加起来是 $1^2 + 2^2 + \ldots + N^2 = O(N^3)$（第 $n$ 步要和前 $n$ 个 token 逐一比对）。
 
-这引出了 LLM 推理中最核心的优化：KV Cache。
+这引出了 LLM 推理中最核心的优化：KV Cache（KV 缓存：把已经算好的 K、V 存进显存，后续步骤直接复用）。
 
 ### 8.2 Prefill 和 Decode 两阶段
 
 LLM 推理实际上分为两个特性截然不同的阶段：
 
-**Prefill（预填充）阶段**
+**Prefill（预填充）阶段**（prefill：把整个 prompt 一次性并行处理完）
 
 处理用户输入的整个 prompt。所有输入 token 可以并行计算，一次前向传播就生成所有 token 的 K、V，并缓存起来。
 
@@ -690,9 +690,9 @@ LLM 推理实际上分为两个特性截然不同的阶段：
 → 输出第一个生成 token
 ```
 
-Prefill 阶段的矩阵运算 batch 维度大（$N$ 个 token 一起算），是典型的 **Compute Bound**（算力瓶颈）操作。它的耗时决定了 TTFT（Time To First Token，首 token 延迟）。
+Prefill 阶段的矩阵运算 batch 维度大（$N$ 个 token 一起算），是典型的 **Compute Bound**（计算受限：GPU 算力跑满，瓶颈在 FLOPs）操作。它的耗时决定了 TTFT（Time To First Token，首 token 延迟：从发出请求到看见第一个字的时间）。
 
-**Decode（解码）阶段**
+**Decode（解码）阶段**（decode：一次只生成一个 token，逐字往外吐）
 
 逐个生成输出 token。每步只有 1 个新 token 的 Q 去和所有历史 K 做 Attention，新 token 的 K、V 追加到缓存中。
 
@@ -702,9 +702,9 @@ Step 2: 1 个新 token 的 Q × 11 个历史 K → Attention → 生成 "意"
 ...
 ```
 
-Decode 阶段每步只有 1 个 token 的计算量，矩阵乘法退化为矩阵-向量乘，GPU 的算力远远用不满，大部分时间花在从 HBM 搬运 KV Cache 数据上。这是典型的 **Memory Bound**（带宽瓶颈）操作。它的耗时决定了 TPOT（Time Per Output Token，每 token 延迟）。
+Decode 阶段每步只有 1 个 token 的计算量，矩阵乘法退化为矩阵-向量乘（GEMV：矩阵乘向量的缩写，batch=1 时算力利用率极低），GPU 的算力远远用不满，大部分时间花在从 HBM 搬运 KV Cache 数据上。这是典型的 **Memory Bound**（访存受限：算力大量闲置，瓶颈在显存带宽）操作。它的耗时决定了 TPOT（Time Per Output Token，平均每生成一个 token 的延迟）。
 
-> AI Infra 关联：Prefill 是 Compute Bound，Decode 是 Memory Bound——两个阶段的性能瓶颈截然不同，这直接催生了 **Prefill/Decode 解耦** 的系统架构（如 DistServe、Splitwise），把两种请求分配到不同的 GPU 池，各自针对性优化。
+> AI Infra 关联：Prefill 是 Compute Bound，Decode 是 Memory Bound——两个阶段的性能瓶颈截然不同，这直接催生了 **Prefill/Decode 解耦**（disaggregation：把两个阶段放到不同的 GPU 池，各按自己的瓶颈单独优化）的系统架构（如 DistServe、Splitwise），把两种请求分配到不同的 GPU 池，各自针对性优化。
 
 ### 8.3 KV Cache 的由来
 
@@ -723,14 +723,14 @@ KV Cache 将 QKV 投影的总计算量从 $O(N^2 \cdot d^2)$ 降到了 $O(N \cdo
 **KV Cache 的显存开销**：
 
 以 LLaMA-2-7B 为例：
-- 每个 token 需要缓存：2（K 和 V）x 32（层数）x 32（头数）x 128（head_dim）= 262,144 个元素
+- 每个 token 需要缓存：2（K 和 V）x 32（层数）x 32（头数）x 128（head_dim：每个头的维度）= 262,144 个元素
 - FP16 下每个元素 2 Bytes → 每个 token 的 KV Cache = **512 KB**
 - 序列长度 4096 → 单请求 KV Cache = 4096 x 512 KB = **2 GB**
 - batch_size = 16 → 总 KV Cache = 16 x 2 GB = **32 GB**
 
-32 GB 的 KV Cache 在 80 GB 显存中已经占了 40%，加上模型参数 13.4 GB，留给其他开销的空间非常有限。这就是为什么 KV Cache 管理是推理优化的核心议题——PagedAttention（虚拟内存分页管理）、KV Cache 量化（用更低精度存储）、GQA（减少 KV 头数）等技术，都是在解决这个"显存刺客"的问题。
+32 GB 的 KV Cache 在 80 GB 显存中已经占了 40%，加上模型参数 13.4 GB，留给其他开销的空间非常有限。这就是为什么 KV Cache 管理是推理优化的核心议题——PagedAttention（分页注意力：借用操作系统虚拟内存分页的思想，把 KV Cache 切成固定大小的 block 按需分配）、KV Cache 量化（用更低精度存储）、GQA（减少 KV 头数）等技术，都是在解决这个"显存刺客"的问题。
 
-> AI Infra 关联：KV Cache 是推理部署中最需要精细管理的资源。它引发的工程问题包括：显存碎片化（不同请求的序列长度不同，KV Cache 大小不一）、动态增长（Decode 过程中 KV Cache 持续增长）、多请求共享（系统 prompt 相同时的 Prefix Cache）。vLLM 的 PagedAttention、SGLang 的 RadixAttention 等推理引擎的核心创新，本质上都是在解决 KV Cache 的管理效率问题。
+> AI Infra 关联：KV Cache 是推理部署中最需要精细管理的资源。它引发的工程问题包括：显存碎片化（不同请求的序列长度不同，KV Cache 大小不一）、动态增长（Decode 过程中 KV Cache 持续增长）、多请求共享（系统 prompt 相同时的 Prefix Cache，即前缀缓存：相同前缀的请求复用同一段 KV）。vLLM 的 PagedAttention、SGLang 的 RadixAttention（基数树注意力：用 radix tree 组织可复用的前缀 KV）等推理引擎的核心创新，本质上都是在解决 KV Cache 的管理效率问题。
 
 ---
 
@@ -749,7 +749,7 @@ KV Cache 将 QKV 投影的总计算量从 $O(N^2 \cdot d^2)$ 降到了 $O(N \cdo
 | 残差连接 | 逐元素加法 | 与 LayerNorm 融合、梯度流分析 |
 | 位置编码 (RoPE) | 旋转 Q/K 向量 | 融合到 Attention kernel、长上下文扩展 |
 | KV Cache | 缓存历史 K、V | PagedAttention、KV 量化、Prefix Cache |
-| 自回归生成 | Prefill + Decode | Prefill/Decode 解耦、Speculative Decoding |
+| 自回归生成 | Prefill + Decode | Prefill/Decode 解耦、Speculative Decoding（投机解码：用小模型先猜几个 token，大模型一次性并行验证） |
 
 学习 Transformer 架构不是目的，而是起点。理解了"优化对象长什么样"之后，你会发现后续的每一项 AI Infra 技术都不再是空中楼阁——FlashAttention 在优化 3.3 节的 $O(N^2)$ 显存问题，张量并行在切分 3.4 节的多头结构和 4.2 节的 FFN 矩阵，KV Cache 管理在解决 8.3 节的显存开销问题。
 
@@ -759,7 +759,7 @@ KV Cache 将 QKV 投影的总计算量从 $O(N^2 \cdot d^2)$ 降到了 $O(N \cdo
 
 完成本文学习后，检验自己是否真正理解了 Transformer 架构：
 
-- 能不看资料，在白板上画出一个完整的 Decoder Block 结构图（Masked Self-Attention → Add & Norm → FFN → Add & Norm），标注每一步的输入输出维度
+- 能不看资料，在白板上画出一个完整的 Decoder Block 结构图（Masked Self-Attention → Add & Norm（残差加法 + 层归一化）→ FFN → Add & Norm），标注每一步的输入输出维度
 - 能说清 Encoder-Decoder、Encoder-only、Decoder-only 三种架构变体的区别，以及为什么当前大模型普遍采用 Decoder-only
 - 能说清 Q、K、V 三个矩阵各自的含义，以及 Attention 分数矩阵 $(N, N)$ 中每个元素的物理意义
 - 能默写 Attention 完整公式 $\text{softmax}(QK^T / \sqrt{d_k}) \cdot V$，并解释为什么要除以 $\sqrt{d_k}$

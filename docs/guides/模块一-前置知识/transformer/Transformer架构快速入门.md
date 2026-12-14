@@ -128,7 +128,7 @@ Self-Attention 是 Transformer 的核心，也是计算量和显存消耗最密�
 
 ### 3.2 计算过程：从输入到输出的完整流程
 
-假设我们有一个长度为 $N$ 的序列，每个 token 用一个 $d$ 维向量（embedding 向量：一串浮点数，用来表示这个 token 的语义）表示，输入矩阵 $X$ 的形状为 $(N, d)$（$N$ 行是 $N$ 个 token，$d$ 列是每个 token 的特征维度）。
+假设我们有一个长度为 $N$ 的序列，每个 token 用一个 $d$ 维向量（embedding 向量：一串浮点数，用来表示这个 token 的语义）表示，输入矩阵 $X$ 的形状为 $(N, d)$（ $N$ 行是 $N$ 个 token， $d$ 列是每个 token 的特征维度）。
 
 **第一步：线性投影（linear projection：乘一个权重矩阵，把向量变换到新的表示空间）生成 Q、K、V**
 
@@ -138,9 +138,9 @@ $$
 Q = X W_Q, \quad K = X W_K, \quad V = X W_V
 $$
 
-其中 $X \in \mathbb{R}^{N \times d}$，$W_Q, W_K, W_V \in \mathbb{R}^{d \times d}$，输出均为 $(N, d)$。
+其中 $X \in \mathbb{R}^{N \times d}$， $W_Q, W_K, W_V \in \mathbb{R}^{d \times d}$，输出均为 $(N, d)$。
 
-其中 $W_Q$、$W_K$、$W_V$ 是可学习的参数矩阵，形状都是 $(d, d)$。这三次矩阵乘法就是三次 GEMM（General Matrix Multiply，通用矩阵乘法：GPU 上最基础、最吃算力的运算）操作——后续 CUDA 优化和张量并行的核心对象之一。
+其中 $W_Q$、 $W_K$、 $W_V$ 是可学习的参数矩阵，形状都是 $(d, d)$。这三次矩阵乘法就是三次 GEMM（General Matrix Multiply，通用矩阵乘法：GPU 上最基础、最吃算力的运算）操作——后续 CUDA 优化和张量并行的核心对象之一。
 
 **第二步：计算注意力分数**
 
@@ -150,11 +150,11 @@ $$
 S = QK^\top \in \mathbb{R}^{N \times N}
 $$
 
-得到的 $S$ 是一个 $N \times N$ 的矩阵，$S[i][j]$ 表示第 $i$ 个 token 对第 $j$ 个 token 的关注程度（原始分数）。
+得到的 $S$ 是一个 $N \times N$ 的矩阵， $S[i][j]$ 表示第 $i$ 个 token 对第 $j$ 个 token 的关注程度（原始分数）。
 
 **第三步：缩放（Scale）**
 
-将分数除以 $\sqrt{d_k}$（$d_k$ 是每个头的维度，后面会解释）：
+将分数除以 $\sqrt{d_k}$（ $d_k$ 是每个头的维度，后面会解释）：
 
 $$
 S_{\text{scaled}} = \frac{S}{\sqrt{d_k}}
@@ -206,16 +206,16 @@ $W_O$ 将多头拼接后的结果映射回模型的隐藏维度（下一节详�
 
 关键一步是 $QK^T$，形状为 $(N, d) \times (d, N)$，结果是一个 $(N, N)$ 矩阵。这一步的：
 
-- **计算量**：$O(N^2 \cdot d)$——$N^2$ 个元素，每个元素需要 $d$ 次乘加（乘加/FMA：a×b+c 一条指令完成，是 GEMM 的基本操作）
-- **显存占用**：$O(N^2)$——需要存储完整的 $N \times N$ 注意力矩阵
+- **计算量**： $O(N^2 \cdot d)$—— $N^2$ 个元素，每个元素需要 $d$ 次乘加（乘加/FMA：a×b+c 一条指令完成，是 GEMM 的基本操作）
+- **显存占用**： $O(N^2)$——需要存储完整的 $N \times N$ 注意力矩阵
 
-类似地，$A \cdot V$ 的形状是 $(N, N) \times (N, d)$，计算量也是 $O(N^2 \cdot d)$。
+类似地， $A \cdot V$ 的形状是 $(N, N) \times (N, d)$，计算量也是 $O(N^2 \cdot d)$。
 
 所以 Self-Attention 的总复杂度是 $O(N^2 \cdot d)$，通常简写为 $O(N^2)$（因为 $d$ 是模型的固定常数）。
 
 这意味着什么？当序列长度 $N$ 从 2K 增加到 128K（2K = 2048、128K = 131072 个 token）时，计算量和注意力矩阵的显存占用增长了 $(128K/2K)^2 =$ **4096 倍**。这就是为什么长上下文支持如此困难。
 
-> AI Infra 关联：这个 $O(N^2)$ 的显存瓶颈直接催生了 **FlashAttention**。标准实现需要把完整的 $N \times N$ 注意力矩阵写入 HBM（High Bandwidth Memory，高带宽显存：GPU 的主显存），而 FlashAttention 通过 tiling（分块计算）+ online softmax，每次只在片上 SRAM（Shared Memory / 片上缓存：容量小但带宽极高）中计算一小块注意力 tile，用完即丢弃，完整的 $N \times N$ 矩阵从不写回 HBM。这样额外显存从 $O(N^2)$ 降到 $O(N)$，HBM 访问量从 $\Theta(N^2)$ 降到 $\Theta(N^2 d^2 / M)$（$M$ 为 SRAM 大小，$d^2$ 远小于 $M$）——仍随 $N^2$ 增长，但常数大幅减小。计算量没变，但显存访问量大幅减少——这正是"Memory-aware"（访存感知：按数据搬运成本而不是计算量来设计算法）优化的核心思想。
+> AI Infra 关联：这个 $O(N^2)$ 的显存瓶颈直接催生了 **FlashAttention**。标准实现需要把完整的 $N \times N$ 注意力矩阵写入 HBM（High Bandwidth Memory，高带宽显存：GPU 的主显存），而 FlashAttention 通过 tiling（分块计算）+ online softmax，每次只在片上 SRAM（Shared Memory / 片上缓存：容量小但带宽极高）中计算一小块注意力 tile，用完即丢弃，完整的 $N \times N$ 矩阵从不写回 HBM。这样额外显存从 $O(N^2)$ 降到 $O(N)$，HBM 访问量从 $\Theta(N^2)$ 降到 $\Theta(N^2 d^2 / M)$（ $M$ 为 SRAM 大小， $d^2$ 远小于 $M$）——仍随 $N^2$ 增长，但常数大幅减小。计算量没变，但显存访问量大幅减少——这正是"Memory-aware"（访存感知：按数据搬运成本而不是计算量来设计算法）优化的核心思想。
 
 ### 3.4 Multi-Head Attention：为什么要多头
 
@@ -239,7 +239,7 @@ $$
 W_Q = [W_Q^{(1)}, W_Q^{(2)}, \ldots, W_Q^{(32)}] \in \mathbb{R}^{4096 \times 4096}
 $$
 
-由分块矩阵乘法（block matrix multiplication：大矩阵分块后相乘，结果等于各分块分别相乘再拼起来）的性质，$X \cdot W_Q$ 的结果在列方向上正好就是 $[Q_1, Q_2, \ldots, Q_{32}]$，因此一次大矩阵乘法 + 一次 reshape（重塑：只改张量的形状，不改变数据本身），就等价于 32 次独立投影：
+由分块矩阵乘法（block matrix multiplication：大矩阵分块后相乘，结果等于各分块分别相乘再拼起来）的性质， $X \cdot W_Q$ 的结果在列方向上正好就是 $[Q_1, Q_2, \ldots, Q_{32}]$，因此一次大矩阵乘法 + 一次 reshape（重塑：只改张量的形状，不改变数据本身），就等价于 32 次独立投影：
 
 $$
 Q = X \cdot W_Q \quad (N, 4096) \times (4096, 4096) = (N, 4096)
@@ -260,7 +260,7 @@ $$
 最后把 32 个头的输出拼接并投影：
 
 $$
-\text{Output} = \text{Concat}(\text{head}\_1, \text{head}\_2, \ldots, \text{head}\_{32})
+\text{Output} = \text{Concat}(\text{head}_1, \text{head}_2, \ldots, \text{head}_{32})
 $$
 
 $$
@@ -269,11 +269,11 @@ $$
 
 **多头机制的参数组成**：
 
-- $W_Q$：$(4096, 4096)$，即 $4096 \times 4096 = 16M$ 参数
-- $W_K$：$(4096, 4096)$，$16M$ 参数
-- $W_V$：$(4096, 4096)$，$16M$ 参数
-- $W_O$：$(4096, 4096)$，$16M$ 参数
-- 合计：$4 \cdot d_{model}^2 = 64M$ **参数**
+- $W_Q$： $(4096, 4096)$，即 $4096 \times 4096 = 16M$ 参数
+- $W_K$： $(4096, 4096)$， $16M$ 参数
+- $W_V$： $(4096, 4096)$， $16M$ 参数
+- $W_O$： $(4096, 4096)$， $16M$ 参数
+- 合计： $4 \cdot d_{model}^2 = 64M$ **参数**
 
 > AI Infra 关联：多头结构天然适合**张量并行（Tensor Parallelism）**。32 个头可以均匀分配到多张 GPU 上——比如 4 张卡各处理 8 个头，每张卡只需要 1/4 的 QKV 权重和计算量。这就是 Megatron-LM 张量并行的核心思想：沿着"头"的维度切分 Attention 模块。切分之后只需要一次 AllReduce（集合通信原语：所有卡把各自的部分结果相加，再广播回每张卡）通信就能将各卡的部分结果汇总。
 >
@@ -296,9 +296,9 @@ $$
 $$
 
 其中：
-- $W_1$：$(d_{model}, d_{ff})$，将维度从 $d_{model}$ 扩展到 $d_{ff}$（通常 $d_{ff} = 4 \cdot d_{model}$）
+- $W_1$： $(d_{model}, d_{ff})$，将维度从 $d_{model}$ 扩展到 $d_{ff}$（通常 $d_{ff} = 4 \cdot d_{model}$）
 - 激活函数：引入非线性
-- $W_2$：$(d_{ff}, d_{model})$，将维度从 $d_{ff}$ 压缩回 $d_{model}$
+- $W_2$： $(d_{ff}, d_{model})$，将维度从 $d_{ff}$ 压缩回 $d_{model}$
 
 以 $d_{model} = 4096$ 为例：
 
@@ -326,7 +326,7 @@ $$h W_2 : (N, 11008) \times (11008, 4096) = (N, 4096) \quad \text{降维}$$
 
 这个比例有重要的工程含义：
 
-> AI Infra 关联：由于 FFN 的参数量占大头，在做张量并行时，FFN 的切分方式直接影响通信开销。Megatron-LM 将 $W_1$ 按列切分、$W_2$ 按行切分，使得中间结果不需要 AllReduce，只在最后做一次 AllReduce——这种切分方式正是利用了 FFN 的"先升维后降维"结构。在混合专家模型（MoE，Mixture of Experts：把一个大 FFN 拆成多个小"专家"，每个 token 只路由到其中 top-k 个）中，FFN 进一步被拆分为多个"专家"，引入了 Expert Parallelism（专家并行：把不同专家放到不同 GPU 上）这一新的并行维度。
+> AI Infra 关联：由于 FFN 的参数量占大头，在做张量并行时，FFN 的切分方式直接影响通信开销。Megatron-LM 将 $W_1$ 按列切分、 $W_2$ 按行切分，使得中间结果不需要 AllReduce，只在最后做一次 AllReduce——这种切分方式正是利用了 FFN 的"先升维后降维"结构。在混合专家模型（MoE，Mixture of Experts：把一个大 FFN 拆成多个小"专家"，每个 token 只路由到其中 top-k 个）中，FFN 进一步被拆分为多个"专家"，引入了 Expert Parallelism（专家并行：把不同专家放到不同 GPU 上）这一新的并行维度。
 
 ### 4.3 激活函数activation演进：ReLU → GELU → SwiGLU
 
@@ -356,11 +356,11 @@ $$
 \text{FFN}_\text{SwiGLU}(x) = \bigl(\text{Swish}(x W_\text{gate}) \odot (x W_\text{up})\bigr) W_\text{down}
 $$
 
-其中 $\text{Swish}(x) = x \cdot \sigma(x)$，$\sigma$ 为 sigmoid 函数（把任意实数压到 0~1 的 S 形函数），$\odot$ 表示逐元素乘法（element-wise：两个同形状张量对应位置相乘）。
+其中 $\text{Swish}(x) = x \cdot \sigma(x)$， $\sigma$ 为 sigmoid 函数（把任意实数压到 0~1 的 S 形函数）， $\odot$ 表示逐元素乘法（element-wise：两个同形状张量对应位置相乘）。
 
-SwiGLU 是目前大模型的主流选择（LLaMA、Mistral 等均采用）。它引入了一个**门控机制**：用一个独立的"门"矩阵 $W_{gate}$（gating：一路算"开多大"，一路算"内容是什么"，两者逐元素相乘，相当于给每个维度单独装了个阀门）来控制信息的通过量，而不是简单地对所有维度施加相同的激活函数。代价是多了一个 $W_{gate}$ 矩阵（因此 FFN 从两个矩阵变成三个：$W_{gate}$、$W_{up}$、$W_{down}$），但实验表明效果更好。
+SwiGLU 是目前大模型的主流选择（LLaMA、Mistral 等均采用）。它引入了一个**门控机制**：用一个独立的"门"矩阵 $W_{gate}$（gating：一路算"开多大"，一路算"内容是什么"，两者逐元素相乘，相当于给每个维度单独装了个阀门）来控制信息的通过量，而不是简单地对所有维度施加相同的激活函数。代价是多了一个 $W_{gate}$ 矩阵（因此 FFN 从两个矩阵变成三个： $W_{gate}$、 $W_{up}$、 $W_{down}$），但实验表明效果更好。
 
-> AI Infra 关联：SwiGLU 的三矩阵结构（$W_{gate}$、$W_{up}$、$W_{down}$）与标准 FFN 的两矩阵结构不同，在做 CUDA kernel 融合（kernel fusion：把多个小算子合成一个 kernel，省掉显存往返和 kernel 启动开销）和张量并行切分时需要单独处理。比如 $W_{gate}$ 和 $W_{up}$ 可以合并为一次 GEMM 来提升 GPU 利用率。
+> AI Infra 关联：SwiGLU 的三矩阵结构（ $W_{gate}$、 $W_{up}$、 $W_{down}$）与标准 FFN 的两矩阵结构不同，在做 CUDA kernel 融合（kernel fusion：把多个小算子合成一个 kernel，省掉显存往返和 kernel 启动开销）和张量并行切分时需要单独处理。比如 $W_{gate}$ 和 $W_{up}$ 可以合并为一次 GEMM 来提升 GPU 利用率。
 
 ---
 
@@ -370,7 +370,7 @@ SwiGLU 是目前大模型的主流选择（LLaMA、Mistral 等均采用）。它
 
 这是一个容易被忽视但极其重要的问题。
 
-回顾 Self-Attention 的计算过程：$QK^T$ 计算的是每对 token 之间的匹配分数，然后用这些分数对 V 做加权求和。注意——**这个过程完全不关心 token 的顺序**。
+回顾 Self-Attention 的计算过程： $QK^T$ 计算的是每对 token 之间的匹配分数，然后用这些分数对 V 做加权求和。注意——**这个过程完全不关心 token 的顺序**。
 
 你可以做一个思想实验：把句子"猫追狗"中的三个 token 打乱成"狗猫追"，只要 Q、K、V 的值不变，Attention 的计算结果完全一样。用数学术语说，Attention 操作对输入序列是**排列等变的（permutation equivariant）**——你怎么打乱输入顺序，输出就跟着同样打乱，但每个 token 聚合到的信息不会变。
 
@@ -388,7 +388,7 @@ $$
 \text{PE}(\text{pos}, 2i+1) = \cos\left(\frac{\text{pos}}{10000^{2i/d}}\right)
 $$
 
-其中 $\text{pos}$ 是 token 在序列中的位置（$0, 1, 2, \ldots$），$i$ 是维度索引。
+其中 $\text{pos}$ 是 token 在序列中的位置（ $0, 1, 2, \ldots$）， $i$ 是维度索引。
 
 直觉上理解：每个维度对应一个不同"频率"的时钟。低频维度变化缓慢（用来区分远距离位置），高频维度变化快速（用来区分近距离位置）。这就像用"年-月-日-时-分-秒"来编码时间——"年"变化最慢但能区分大时间跨度，"秒"变化最快但只能区分小时间跨度。所有维度组合起来，每个位置就有了唯一的"时间戳"。
 
@@ -477,7 +477,7 @@ $$
 
 **2️⃣ 让模型更容易学习恒等映射**
 
-理想情况下，如果某一层不需要做任何变换，只要学到 $F(x) = 0$，输出就等于输入 $y = x$。这意味着网络可以自动"跳过"不需要的层，而不必费力学习一个恒等映射（identity mapping：输出等于输入的映射，$f(x)=x$）。
+理想情况下，如果某一层不需要做任何变换，只要学到 $F(x) = 0$，输出就等于输入 $y = x$。这意味着网络可以自动"跳过"不需要的层，而不必费力学习一个恒等映射（identity mapping：输出等于输入的映射， $f(x)=x$）。
 
 **3️⃣ 信息不丢失**
 
@@ -491,7 +491,7 @@ $$
 \text{LayerNorm}(x) = \gamma \cdot \frac{x - \mu}{\sqrt{\sigma^2 + \epsilon}} + \beta
 $$
 
-其中 $\mu = \text{mean}(x)$，$\sigma^2 = \text{var}(x)$ 沿特征维度（$d_\text{model}$）计算，$\epsilon$ 是防止除以零的小常数（如 $10^{-5}$）。
+其中 $\mu = \text{mean}(x)$， $\sigma^2 = \text{var}(x)$ 沿特征维度（ $d_\text{model}$）计算， $\epsilon$ 是防止除以零的小常数（如 $10^{-5}$）。
 
 直觉上说，LayerNorm 就像一个"信号调节器"——无论输入信号的绝对大小如何波动，都把它拉回到一个标准范围内，防止某些维度的值过大或过小影响后续计算。
 
@@ -640,7 +640,7 @@ Output = h + down:         (2048, 4096)        # （与输入同形状，可直�
 - **Attention 占了约 33\%**（每层 67M / 201M）
 - **Embedding 占比很小**（131M / 6738M ≈ 2%）
 
-> AI Infra 关联：这个参数量的手算能力是显存规划的基础。按混合精度 + Adam（Adam：带一阶/二阶动量、按梯度尺度自适应调步长的优化器）训练（ZeRO 论文口径，总计 16Ψ Bytes/param，$\Psi$ 是参数量，每个参数 16 字节）：
+> AI Infra 关联：这个参数量的手算能力是显存规划的基础。按混合精度 + Adam（Adam：带一阶/二阶动量、按梯度尺度自适应调步长的优化器）训练（ZeRO 论文口径，总计 16Ψ Bytes/param， $\Psi$ 是参数量，每个参数 16 字节）：
 >
 > - **FP16 权重**：6.7B × 2 Bytes = **\~13.4 GB**（FP16：16 位半精度浮点，每个数 2 字节）
 > - **FP16 梯度**：6.7B × 2 Bytes = **\~13.4 GB**（反向传播算出的梯度，每参数一份）
@@ -668,7 +668,7 @@ Step 3: "人工智能的核心" → 模型预测下一个 token → "是"
 直到生成结束符 <EOS> 或达到最大长度
 ```
 
-每一步的"预测"，其实就是把当前所有 token 送入 Transformer 做一次完整的前向传播，最后一层的输出经过 LM Head（语言模型输出头：一个 $(d_{model}, \text{vocab\_size})$ 的线性层）映射到词表大小的向量，再经过 softmax 得到每个 token 的概率分布，从中采样（sampling：按概率随机抽取，temperature、top-p 等都是采样策略）得到下一个 token。
+每一步的"预测"，其实就是把当前所有 token 送入 Transformer 做一次完整的前向传播，最后一层的输出经过 LM Head（语言模型输出头：一个 $(d_{model}, \text{vocab size})$ 的线性层）映射到词表大小的向量，再经过 softmax 得到每个 token 的概率分布，从中采样（sampling：按概率随机抽取，temperature、top-p 等都是采样策略）得到下一个 token。
 
 这种逐 token 生成的方式有一个严重的效率问题：每生成一个新 token，都需要对所有历史 token 重新计算 Attention 中的 K 和 V。如果序列长度为 $N$，生成 $N$ 个 token 的总计算量是 $O(N^3)$——因为每一步的 Attention 复杂度是 $O(\text{step}^2)$，累加起来是 $1^2 + 2^2 + \ldots + N^2 = O(N^3)$（第 $n$ 步要和前 $n$ 个 token 逐一比对）。
 
@@ -690,7 +690,7 @@ LLM 推理实际上分为两个特性截然不同的阶段：
 → 输出第一个生成 token
 ```
 
-Prefill 阶段的矩阵运算 batch 维度大（$N$ 个 token 一起算），是典型的 **Compute Bound**（计算受限：GPU 算力跑满，瓶颈在 FLOPs）操作。它的耗时决定了 TTFT（Time To First Token，首 token 延迟：从发出请求到看见第一个字的时间）。
+Prefill 阶段的矩阵运算 batch 维度大（ $N$ 个 token 一起算），是典型的 **Compute Bound**（计算受限：GPU 算力跑满，瓶颈在 FLOPs）操作。它的耗时决定了 TTFT（Time To First Token，首 token 延迟：从发出请求到看见第一个字的时间）。
 
 **Decode（解码）阶段**（decode：一次只生成一个 token，逐字往外吐）
 
@@ -716,7 +716,7 @@ KV Cache 的做法是：把每一层、每一步算出的 K 和 V 缓存在 GPU 
 
 **无 KV Cache**（每步重新算所有 KV）：Step $n$ 对 $n$ 个 token 全部重新计算 QKV，计算量 $O(n \cdot d^2)$；总计 $\sum_{n=1}^{N} n \cdot d^2 = O(N^2 \cdot d^2)$。
 
-**有 KV Cache**（只算新 token 的 KV）：Step $n$ 只计算 1 个新 token 的 QKV（$O(d^2)$），Attention 用 1 个 Q 与 $n$ 个缓存 K 做内积（$O(n \cdot d)$）；总计 $O(N \cdot d^2 + N^2 \cdot d)$。
+**有 KV Cache**（只算新 token 的 KV）：Step $n$ 只计算 1 个新 token 的 QKV（ $O(d^2)$），Attention 用 1 个 Q 与 $n$ 个缓存 K 做内积（ $O(n \cdot d)$）；总计 $O(N \cdot d^2 + N^2 \cdot d)$。
 
 KV Cache 将 QKV 投影的总计算量从 $O(N^2 \cdot d^2)$ 降到了 $O(N \cdot d^2)$，代价是需要额外的显存来存储所有层、所有 token 的 K 和 V。
 

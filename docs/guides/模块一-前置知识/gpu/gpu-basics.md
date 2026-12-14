@@ -54,8 +54,8 @@ GPU 是大模型时代的"发动机"——训练一个千亿参数的 LLM 可能
 深度学习的计算核心是什么？拆到最底层，就是海量的矩阵乘法和逐元素运算：
 
 - **前向传播**：每一层都是 $Y = XW + b$，本质是矩阵乘法
-- **反向传播**：计算梯度依然是矩阵乘法（$\frac{\partial L}{\partial W} = X^\top \cdot \frac{\partial L}{\partial Y}$）
-- **Attention 计算**：$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^\top}{\sqrt{d_k}}\right)V$，核心还是矩阵乘法
+- **反向传播**：计算梯度依然是矩阵乘法（ $\frac{\partial L}{\partial W} = X^\top \cdot \frac{\partial L}{\partial Y}$）
+- **Attention 计算**： $\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^\top}{\sqrt{d_k}}\right)V$，核心还是矩阵乘法
 
 这些运算有两个关键特征：
 
@@ -202,9 +202,9 @@ $$
 D = A \times B + C
 $$
 
-其中 $A$、$B$、$C$、$D$ 是小尺寸矩阵（具体尺寸取决于精度和架构代次）。
+其中 $A$、 $B$、 $C$、 $D$ 是小尺寸矩阵（具体尺寸取决于精度和架构代次）。
 
-以 PTX 指令 `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32` 为例，$16 \times 8 \times 16$ 表示逻辑矩阵尺寸 $m \times n \times k$：
+以 PTX 指令 `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32` 为例， $16 \times 8 \times 16$ 表示逻辑矩阵尺寸 $m \times n \times k$：
 
 - 矩阵 A：形状 16 × 16，FP16。
 - 矩阵 B：形状 16 × 8，FP16。
@@ -377,7 +377,7 @@ $$
 - $q$：指定精度与计算模式下，每个单元每周期可完成的浮点运算数，单位为 FLOPs/(单元·周期)。
 - $f$：与该吞吐规格匹配的核心时钟频率，单位为 Hz；结果为 FLOP/s，除以 $10^{12}$ 得到 TFLOPS。这里不使用显存频率，也不能把不适用于该执行路径的最高频率直接代入。
 
-**CUDA Core：乘以 2 是 FMA 的计数约定。** 一次标量 FMA（$a \times b + c$）计作一次乘法加一次加法，即 2 FLOPs；它并不意味着所有计算单元每周期都只完成 2 FLOPs。若某 FP32 执行单元的峰值为每周期一次标量 FMA，则 $q=2$；换成 FP16、FP64 或其他指令时，应重新查该架构的吞吐规格。`half2` 一条指令可表达两个 FP16 元素的运算，但其每周期执行率仍取决于硬件，不能笼统地用“FP16 Core 数 × 2”推算。[CUDA 编程指南：算术指令吞吐量](https://docs.nvidia.com/cuda/archive/12.6.3/cuda-c-programming-guide/index.html#arithmetic-instructions)
+**CUDA Core：乘以 2 是 FMA 的计数约定。** 一次标量 FMA（ $a \times b + c$）计作一次乘法加一次加法，即 2 FLOPs；它并不意味着所有计算单元每周期都只完成 2 FLOPs。若某 FP32 执行单元的峰值为每周期一次标量 FMA，则 $q=2$；换成 FP16、FP64 或其他指令时，应重新查该架构的吞吐规格。`half2` 一条指令可表达两个 FP16 元素的运算，但其每周期执行率仍取决于硬件，不能笼统地用“FP16 Core 数 × 2”推算。[CUDA 编程指南：算术指令吞吐量](https://docs.nvidia.com/cuda/archive/12.6.3/cuda-c-programming-guide/index.html#arithmetic-instructions)
 
 **Tensor Core：必须计入每周期的多次乘加。** 设 $r_{\text{TC}}$ 为单个 Tensor Core 每周期完成的标量 FMA 等价次数，则稠密峰值为：
 

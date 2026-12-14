@@ -17,7 +17,7 @@ ZeRO（Zero Redundancy Optimizer）是 DeepSpeed 的核心技术。本章从"训
 
 ### 1. ZeRO 的核心洞察
 
-- **冗余分析**：DDP 中每卡都冗余存储完整的优化器状态（$12\Psi$）、梯度（$2\Psi$）、参数（$2\Psi$），$N$ 卡集群有 $(N-1)/N$ 的存储是浪费
+- **冗余分析**：DDP 中每卡都冗余存储完整的优化器状态（ $12\Psi$）、梯度（ $2\Psi$）、参数（ $2\Psi$）， $N$ 卡集群有 $(N-1)/N$ 的存储是浪费
 - **设计思想**："切分-聚合"范式——平时每卡只存 $\frac{1}{N}$，需要时通过通信获取完整数据，用完即弃
 - **三阶段递进**：从最容易切的（优化器状态）到最难切的（参数），逐步消除冗余
 
@@ -26,7 +26,7 @@ ZeRO（Zero Redundancy Optimizer）是 DeepSpeed 的核心技术。本章从"训
 - **切分内容**：Adam 的 FP32 参数副本 + 一阶动量 + 二阶动量（共 $12\Psi$ Bytes）
 - **通信模式**：梯度仍需 AllReduce（与 DDP 相同），参数更新后需 AllGather 同步参数
 - **显存节省**：每卡从 $16\Psi$ 降至 $4\Psi + \frac{12\Psi}{N}$
-- **通信量**：与 DDP 相同（$2\Psi$）+ 额外 AllGather 参数
+- **通信量**：与 DDP 相同（ $2\Psi$）+ 额外 AllGather 参数
 - **适用场景**：优化器状态是显存大头时（Adam 占 75%），少量通信增加换大幅显存节省
 
 ### 3. ZeRO-2：进一步切分梯度
@@ -44,7 +44,7 @@ ZeRO（Zero Redundancy Optimizer）是 DeepSpeed 的核心技术。本章从"训
   - 前向：AllGather 重组当前层参数 → 计算 → 释放
   - 反向：AllGather 参数 → 计算梯度 → ReduceScatter 梯度 → 释放参数
 - **显存节省**：每卡降至 $\frac{16\Psi}{N}$（理想线性缩放）
-- **通信量**：$3\Psi$（前向 AllGather $\Psi$ + 反向 AllGather $\Psi$ + ReduceScatter $\Psi$），比 DDP 多 50%
+- **通信量**： $3\Psi$（前向 AllGather $\Psi$ + 反向 AllGather $\Psi$ + ReduceScatter $\Psi$），比 DDP 多 50%
 - **适用场景**：模型参数本身单卡装不下，必须分片
 
 ### 5. ZeRO-Offload 与 ZeRO-Infinity

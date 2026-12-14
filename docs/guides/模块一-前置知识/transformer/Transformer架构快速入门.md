@@ -138,7 +138,7 @@ $$
 Q = X W_Q, \quad K = X W_K, \quad V = X W_V
 $$
 
-其中 $X \in \mathbb{R}^{N \times d}$， $W_Q, W_K, W_V \in \mathbb{R}^{d \times d}$，输出均为 $(N, d)$。
+其中 $X \in \mathbb R^{N \times d}$， $W_Q, W_K, W_V \in \mathbb R^{d \times d}$，输出均为 $(N, d)$。
 
 其中 $W_Q$、 $W_K$、 $W_V$ 是可学习的参数矩阵，形状都是 $(d, d)$。这三次矩阵乘法就是三次 GEMM 操作——后续 CUDA 优化和张量并行的核心对象之一。
 
@@ -225,7 +225,7 @@ $W_O$ 将多头拼接后的结果映射回模型的隐藏维度（下一节详�
 
 具体来说，假设模型隐藏维度 $d_{model} = 4096$，头数 $h = 32$，则每个头的维度 $d_k = d_{model} / h = 128$。
 
-**数学定义（每个 head 拥有独立投影）**：从严谨的数学角度看，每个 head $i$ 都拥有自己一组独立的可学习投影矩阵 $W_Q^{(i)}, W_K^{(i)}, W_V^{(i)} \in \mathbb{R}^{4096 \times 128}$，分别计算：
+**数学定义（每个 head 拥有独立投影）**：从严谨的数学角度看，每个 head $i$ 都拥有自己一组独立的可学习投影矩阵 $W_Q^{(i)}, W_K^{(i)}, W_V^{(i)} \in \mathbb R^{4096 \times 128}$，分别计算：
 
 $$
 Q_i = X \cdot W_Q^{(i)} \in \mathbb{R}^{N \times 128}, \quad i = 1, 2, \ldots, 32

@@ -60,7 +60,11 @@ Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子�
 
 2017 年 "Attention Is All You Need" 论文提出的原始 Transformer 由两大部分组成：
 
-<img src="/AIInfraGuide/images/Transformer.png" alt="Transformer原始架构（Encoder-Decoder）" style="max-width: 100%; display: block; margin: 0 auto;" />
+<div style="margin: 0 auto">
+
+![Transformer原始架构（Encoder-Decoder）](../../../../public/images/Transformer.png)
+
+</div>
 
 - **Encoder**：读取输入序列，生成上下文表示。每层包含一个 Self-Attention 和一个 FFN，所有 token 可以互相关注（双向注意力）
 - **Decoder**：基于 Encoder 的输出，自回归地生成目标序列。每层包含一个带因果掩码的 Self-Attention（只能看到已生成的 token）、一个 Cross-Attention（关注 Encoder 输出）和一个 FFN
@@ -73,7 +77,11 @@ GPT 系列的成功证明了一个关键洞察：**只用 Decoder 就够了**。
 
 整体结构可以概括为三段式——**输入层、N 层 Decoder Block 堆叠、输出层**：
 
-<img src="/AIInfraGuide/images/Decoder-only.png" alt="Transformer原始架构（Encoder-Decoder）" style="max-width: 90%; display: block; margin: 0 auto;" />
+<div style="max-width: 90%; margin: 0 auto">
+
+![Transformer原始架构（Encoder-Decoder）](../../../../public/images/Decoder-only.png)
+
+</div>
 
 整个模型的核心就是中间那 N 层 Decoder Block 的反复堆叠。每个 Block 的结构完全相同，包含两个子模块：
 
@@ -542,7 +550,11 @@ $$
 
 以当前大模型主流的 Pre-Norm Decoder-only 架构为例，数据在一个 Block 内的流转如下：
 
-<img src="/AIInfraGuide/images/decode-only.png" alt="Transformer原始架构（Encoder-Decoder）" style="max-width: 90%; display: block; margin: 0 auto;" />
+<div style="max-width: 90%; margin: 0 auto">
+
+![Transformer原始架构（Encoder-Decoder）](../../../../public/images/decode-only.png)
+
+</div>
 
 注意这里的 **Masked** Self-Attention：在 Decoder 架构中，每个 token 只能看到自己和前面的 token，不能"偷看"后面的内容。这是通过在 Attention 分数矩阵上加一个上三角掩码（mask）实现的——把未来位置的分数设为负无穷，softmax 后这些位置的权重就变成 0。
 
@@ -738,7 +750,11 @@ KV Cache 将 QKV 投影的总计算量从 $O(N^2 \cdot d^2)$ 降到了 $O(N \cdo
 
 让我们回顾 Transformer Decoder Block 的完整结构，以及每个模块与 AI Infra 后续学习的关联：
 
-<img src="/AIInfraGuide/images/decoder-blocks.png" alt="Transformer原始架构（Encoder-Decoder）" style="max-width: 60%; display: block; margin: 0 auto;" />
+<div style="max-width: 60%; margin: 0 auto">
+
+![Transformer原始架构（Encoder-Decoder）](../../../../public/images/decoder-blocks.png)
+
+</div>
 
 | 模块 | 核心计算 | 后续 AI Infra 关联 |
 |------|---------|-------------------|

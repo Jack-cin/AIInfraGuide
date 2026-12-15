@@ -74,7 +74,11 @@ GPU 是大模型时代的"发动机"——训练一个千亿参数的 LLM 可能
 
 ### 2.1 GPC → TPC → SM 的层级结构
 
-<img src="/AIInfraGuide/images/GPU hardware architecture diagram.png" alt="GPU hardware architecture diagram" style="max-width: 100%; display: block; margin: 0 auto;" />
+<div style="margin: 0 auto">
+
+![GPU hardware architecture diagram](../../../../public/images/GPU hardware architecture diagram.png)
+
+</div>
 
 NVIDIA GPU 的计算核心按层级组织，就像一家大公司的组织架构：
 
@@ -254,7 +258,11 @@ CUDA 是 NVIDIA 提供的并行计算编程框架，是连接"软件算法"和"�
 
 CUDA 程序以 **Kernel** 为单位在 GPU 上执行。Kernel 的线程按三级层次组织：
 
-<img src="/AIInfraGuide/images/CUDA programming model.png" alt="CUDA programming model" style="max-width: 60%; display: block; margin: 0 auto;" />
+<div style="max-width: 60%; margin: 0 auto">
+
+![CUDA programming model](../../../../public/images/CUDA programming model.png)
+
+</div>
 
 | 📊 层级 | 说明 | 硬件对应 |
 |---|---|---|

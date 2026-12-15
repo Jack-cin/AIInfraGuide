@@ -76,7 +76,7 @@ GPU 是大模型时代的"发动机"——训练一个千亿参数的 LLM 可能
 
 <div style="margin: 0 auto">
 
-![GPU hardware architecture diagram](../../../../public/images/GPU hardware architecture diagram.png)
+![GPU hardware architecture diagram](<../../../../public/images/GPU hardware architecture diagram.png>)
 
 </div>
 
@@ -260,7 +260,7 @@ CUDA 程序以 **Kernel** 为单位在 GPU 上执行。Kernel 的线程按三级
 
 <div style="max-width: 60%; margin: 0 auto">
 
-![CUDA programming model](../../../../public/images/CUDA programming model.png)
+![CUDA programming model](<../../../../public/images/CUDA programming model.png>)
 
 </div>
 

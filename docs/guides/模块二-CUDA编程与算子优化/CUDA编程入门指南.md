@@ -119,7 +119,7 @@ CUDA 将线程组织为三层结构，这是理解并行编程的关键。可以
 
 <div style="max-width: 60%; margin: 0 auto">
 
-![CUDA programming model](../../../public/images/CUDA programming model.png)
+![CUDA programming model](<../../../public/images/CUDA programming model.png>)
 
 </div>
 

@@ -9,7 +9,7 @@ tags: ["CUDA", "Softmax", "Online Softmax", "算子融合", "Kernel Fusion"]
 
 ## 本章简介
 
-Softmax 是 Transformer 中最关键的非线性操作之一，也是理解 FlashAttention 的前置知识。本章从数值稳定性问题出发，逐步优化到 Online Softmax，并引入算子融合的思想。
+Softmax（把一组数变成概率分布的归一化函数）是 Transformer 中最关键的非线性操作之一，也是理解 FlashAttention 的前置知识。本章从数值稳定性问题出发，逐步优化到 Online Softmax，并引入算子融合的思想。
 
 **Softmax 的数值稳定实现**分析朴素实现的数值溢出问题，引入 Safe Softmax（减最大值技巧），并分析三遍扫描（max → exp-sum → normalize）的性能开销。
 

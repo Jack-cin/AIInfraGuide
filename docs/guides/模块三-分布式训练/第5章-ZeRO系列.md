@@ -9,7 +9,7 @@ tags: ["ZeRO", "DeepSpeed", "显存优化", "Offload", "通信分析"]
 
 ## 📖 本章概述
 
-ZeRO（Zero Redundancy Optimizer）是 DeepSpeed 的核心技术。本章从"训练状态的冗余在哪里"出发，逐阶段讲解如何通过切分消除冗余，并分析每个阶段的通信代价和适用场景。
+ZeRO（Zero Redundancy Optimizer，零冗余优化器：把训练状态分片存放、用时再拼以消除显存冗余）是 DeepSpeed（微软的分布式训练框架）的核心技术。本章从"训练状态的冗余在哪里"出发，逐阶段讲解如何通过切分消除冗余，并分析每个阶段的通信代价和适用场景。
 
 ---
 
@@ -17,14 +17,14 @@ ZeRO（Zero Redundancy Optimizer）是 DeepSpeed 的核心技术。本章从"训
 
 ### 1. ZeRO 的核心洞察
 
-- **冗余分析**：DDP 中每卡都冗余存储完整的优化器状态（ $12\Psi$）、梯度（ $2\Psi$）、参数（ $2\Psi$）， $N$ 卡集群有 $(N-1)/N$ 的存储是浪费
+- **冗余分析**：DDP（每卡一份完整模型、靠同步梯度并行）中每卡都冗余存储完整的优化器状态（ $12\Psi$）、梯度（ $2\Psi$）、参数（ $2\Psi$）， $N$ 卡集群有 $(N-1)/N$ 的存储是浪费
 - **设计思想**："切分-聚合"范式——平时每卡只存 $\frac{1}{N}$，需要时通过通信获取完整数据，用完即弃
 - **三阶段递进**：从最容易切的（优化器状态）到最难切的（参数），逐步消除冗余
 
 ### 2. ZeRO-1：切分优化器状态
 
-- **切分内容**：Adam 的 FP32 参数副本 + 一阶动量 + 二阶动量（共 $12\Psi$ Bytes）
-- **通信模式**：梯度仍需 AllReduce（与 DDP 相同），参数更新后需 AllGather 同步参数
+- **切分内容**：Adam 的 FP32 参数副本 + 一阶动量（梯度的滑动平均） + 二阶动量（梯度平方的滑动平均）（共 $12\Psi$ Bytes）
+- **通信模式**：梯度仍需 AllReduce（各卡数据求和后人人拿到结果，与 DDP 相同），参数更新后需 AllGather（把各卡分片拼齐全量）同步参数
 - **显存节省**：每卡从 $16\Psi$ 降至 $4\Psi + \frac{12\Psi}{N}$
 - **通信量**：与 DDP 相同（ $2\Psi$）+ 额外 AllGather 参数
 - **适用场景**：优化器状态是显存大头时（Adam 占 75%），少量通信增加换大幅显存节省
@@ -32,7 +32,7 @@ ZeRO（Zero Redundancy Optimizer）是 DeepSpeed 的核心技术。本章从"训
 ### 3. ZeRO-2：进一步切分梯度
 
 - **切分内容**：在 ZeRO-1 基础上，梯度也按分片存储
-- **通信模式**：反向传播时使用 ReduceScatter（替代 AllReduce），每卡只保留自己负责分片的聚合梯度
+- **通信模式**：反向传播时使用 ReduceScatter（汇总后各卡只留自己那片，替代 AllReduce），每卡只保留自己负责分片的聚合梯度
 - **显存节省**：每卡降至 $2\Psi + \frac{14\Psi}{N}$
 - **通信量**：ReduceScatter = $\Psi$（比 AllReduce 的 $2\Psi$ 少一半，但丢失了 AllReduce 隐含的 AllGather）
 - **适用场景**：模型中等偏大，切分优化器+梯度后单卡能装下参数
@@ -51,10 +51,10 @@ ZeRO（Zero Redundancy Optimizer）是 DeepSpeed 的核心技术。本章从"训
 
 - **ZeRO-Offload**：将优化器状态和梯度计算卸载到 CPU，GPU 只做前向/反向
   - 适用场景：少卡（1-4卡）训练大模型
-  - 代价：CPU-GPU 数据传输带宽成为瓶颈（PCIe 4.0: ~32 GB/s）
+  - 代价：CPU-GPU 数据传输带宽成为瓶颈（PCIe（主机与 GPU 间的插槽总线） 4.0: ~32 GB/s）
 - **ZeRO-Infinity**：在 Offload 基础上进一步利用 NVMe SSD 存储
   - 适用场景：极大模型（万亿参数）在有限 GPU 上训练
-  - 关键技术：分块预取（prefetch）、计算与 I/O 重叠
+  - 关键技术：分块预取（prefetch，提前把下一块数据取到显存）、计算与 I/O 重叠
 
 ### 6. ZeRO 选型指南
 
@@ -68,7 +68,7 @@ ZeRO（Zero Redundancy Optimizer）是 DeepSpeed 的核心技术。本章从"训
 ### 7. ZeRO 与 FSDP 的关系
 
 - FSDP `FULL_SHARD` ≈ ZeRO-3，`SHARD_GRAD_OP` ≈ ZeRO-2
-- ZeRO 是算法/论文层面的概念，FSDP 是 PyTorch 原生实现，DeepSpeed 是微软的独立实现
+- ZeRO 是算法/论文层面的概念，FSDP（PyTorch 的分片数据并行）是 PyTorch 原生实现，DeepSpeed 是微软的独立实现
 - 选 FSDP 还是 DeepSpeed：PyTorch 生态内优先 FSDP，需要 Offload/Infinity 或已有 DeepSpeed 配置用 DeepSpeed
 
 ---

@@ -16,8 +16,8 @@ tags: ["算子优化"]
 
 ## 算子优化
 
-2. 使用 CUDA 编写 GEMM，并阐述优化方法和性能评估指标。
-3. 请手写实现 MLA（Multi-head Latent Attention）。
+2. 使用 CUDA 编写 GEMM（通用矩阵乘法，神经网络里最核心的密集计算），并阐述优化方法和性能评估指标。
+3. 请手写实现 MLA（Multi-head Latent Attention，把注意力的 KV 压成低维潜向量再算的机制）。
 
 ## 编程题
 

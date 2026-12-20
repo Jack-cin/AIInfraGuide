@@ -32,12 +32,12 @@ AI Infra 的本质是 **"用系统工程释放硬件算力"** 。我们可以将
 
 | 层级 | 名称 | 核心关注点 | 本站对应模块 |
 |------|------|-----------|-------------|
-| 第零层 | 前置知识 | 编程语言、数学基础、Transformer 架构、PyTorch、GPU 硬件、通信拓扑 | [模块一：前置知识](https://caomaolufei.github.io/AIInfraGuide/prerequisites/) |
-| 第一层 | CUDA 编程与算子优化 | GPU 架构、存储层次、Kernel 编写、FlashAttention、AI 编译器 | [模块二：CUDA 编程与算子优化](https://caomaolufei.github.io/AIInfraGuide/cuda/) |
-| 第二层 | 分布式训练 | 数据并行、ZeRO、3D 并行、上下文并行、MoE 并行、混合精度 | [模块三：分布式训练](https://caomaolufei.github.io/AIInfraGuide/distributed/) |
-| 第三层 | 推理与部署 | KV Cache、PagedAttention、量化、Speculative Decoding、PD 解耦、分布式推理 | [模块四：推理优化](https://caomaolufei.github.io/AIInfraGuide/inference/) |
+| 第零层 | 前置知识 | 编程语言、数学基础、Transformer 架构（一种靠注意力机制处理序列的神经网络架构）、PyTorch（Meta 开源的深度学习框架）、GPU 硬件、通信拓扑（GPU 之间怎么连线的结构） | [模块一：前置知识](https://caomaolufei.github.io/AIInfraGuide/prerequisites/) |
+| 第一层 | CUDA 编程与算子优化（写代码让 GPU 高效做矩阵乘等运算） | GPU 架构、存储层次、Kernel 编写（写 GPU 上运行的小计算函数）、FlashAttention（减少显存读写的加速注意力算法）、AI 编译器（把模型自动翻译成高效 GPU 代码的工具） | [模块二：CUDA 编程与算子优化](https://caomaolufei.github.io/AIInfraGuide/cuda/) |
+| 第二层 | 分布式训练 | 数据并行、ZeRO（把优化器状态等训练数据分摊到各卡的显存优化技术）、3D 并行（数据、张量、流水线三种并行一起用）、上下文并行（把一条长序列切到多卡上算）、MoE 并行（混合专家模型里把不同专家放到不同卡）、混合精度（高低精度混着算以省显存提速度） | [模块三：分布式训练](https://caomaolufei.github.io/AIInfraGuide/distributed/) |
+| 第三层 | 推理与部署 | KV Cache（缓存已算过的注意力结果，避免每生成一个字都重算）、PagedAttention（像操作系统分页那样分块管理 KV Cache）、量化（用更少的比特存权重来省显存省带宽）、Speculative Decoding（小模型先猜几个字、大模型再一次性验证）、PD 解耦（把读输入和逐字生成两个阶段拆到不同机器上）、分布式推理 | [模块四：推理优化](https://caomaolufei.github.io/AIInfraGuide/inference/) |
 
-所有的优化都是在 **"计算、通信、显存"** 这个不可能三角中做取舍：ZeRO 是用通信换显存；重计算（Activation Checkpointing）是用计算换显存；量化是用精度换显存和带宽。学习时始终问自己：**这个技术牺牲了什么，换取了什么？**
+所有的优化都是在 **"计算、通信、显存"** 这个不可能三角中做取舍：ZeRO 是用通信换显存；重计算（Activation Checkpointing，不存全部中间结果、需要时再重算）是用计算换显存；量化是用精度换显存和带宽。学习时始终问自己：**这个技术牺牲了什么，换取了什么？**
 
 ---
 
@@ -49,40 +49,40 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 **编程语言**
 
-- **Python** ：AI 生态的通用语言，需要熟练使用而非仅仅"会写"。重点掌握：面向对象、装饰器、生成器、多进程/多线程、性能 profiling
+- **Python** ：AI 生态的通用语言，需要熟练使用而非仅仅"会写"。重点掌握：面向对象、装饰器、生成器、多进程/多线程、性能 profiling（用工具分析时间花在哪）
 - **C/C++** ：CUDA 编程的宿主语言。不要求精通模板元编程，但需要理解指针、内存管理、编译链接过程。能读懂 C++ 项目代码、写简单的 C++ 函数并编译运行即可
 - **Linux 基础** ：命令行操作、Shell 脚本、进程管理、环境变量配置。AI Infra 的开发和部署几乎全部在 Linux 上进行
 
 **数学基础**
 
 - **线性代数**：矩阵乘法、转置、分块矩阵运算、特征值分解的基本概念。理解"为什么 Transformer 的核心计算都是矩阵乘法"需要这个基础。不需要证明定理，但需要对矩阵维度变换有直觉——看到 (B, S, H) x (H, V) 能立刻知道结果是 (B, S, V)
-- **基础概率论与统计**：概率分布、期望、方差、Softmax 的概率解释、交叉熵损失的含义。量化和 Speculative Decoding 的正确性证明都依赖概率论
+- **基础概率论与统计**：概率分布、期望、方差、Softmax（把一组分数变成概率分布的函数）的概率解释、交叉熵损失（衡量预测概率与真实答案差距的损失）的含义。量化和 Speculative Decoding 的正确性证明都依赖概率论
 - **微积分**（了解即可）：链式法则、梯度的含义。理解反向传播为什么能工作、混合精度训练中梯度为什么会溢出，需要这个基础
 
 **Transformer 架构**
 
 这是大模型时代的"通用底座"，后续每一层都在围绕它做优化——CUDA 层优化它的算子、分布式层切分它的参数、推理层加速它的生成。必须理解：
 
-- **Self-Attention 机制**：Q、K、V 的含义与计算过程（QK^T → scale → softmax → PV），理解为什么 Attention 的计算复杂度是 O(N^2)，这是后续理解 FlashAttention 优化的前提
+- **Self-Attention 机制**（一句话里每个词都去关注其他词的加权计算）：Q、K、V 的含义与计算过程（QK^T → scale → softmax → PV），理解为什么 Attention 的计算复杂度是 O(N^2)，这是后续理解 FlashAttention 优化的前提
 - **前馈网络（FFN）**：原始 Transformer 是两层线性变换 + 激活函数，LLaMA 等主流模型改用 SwiGLU（三个权重矩阵）。FFN 是模型参数的大头所在
 - **位置编码**：Sinusoidal、RoPE 等，理解为什么 Transformer 需要额外的位置信息
-- **归一化**：LayerNorm 与 RMSNorm，Pre-Norm vs Post-Norm 的区别，为什么大模型普遍用 Pre-Norm
-- **完整前向过程**：能从 token embedding 开始，逐步跟踪数据在一个 Transformer Block 中的流转，说清每一步的输入输出维度。原始论文是 Post-Norm（Attention → Add & Norm → FFN → Add & Norm），主流 LLM 是 Pre-Norm（Norm → Attention → Add → Norm → FFN → Add）
+- **归一化**：LayerNorm（把向量数值拉回统一尺度的标准化）与 RMSNorm，Pre-Norm vs Post-Norm 的区别，为什么大模型普遍用 Pre-Norm
+- **完整前向过程**：能从 token embedding（每个 token 对应的向量表示）开始，逐步跟踪数据在一个 Transformer Block（一层标准 Transformer 模块）中的流转，说清每一步的输入输出维度。原始论文是 Post-Norm（Attention → Add & Norm → FFN → Add & Norm），主流 LLM 是 Pre-Norm（Norm → Attention → Add → Norm → FFN → Add）
 
 **PyTorch 框架**
 
-- **核心概念**：Tensor 操作、自动微分（autograd）、Module / Parameter 的组织方式
+- **核心概念**：Tensor（多维数组）操作、自动微分（autograd）、Module / Parameter 的组织方式
 - **训练循环**：DataLoader → forward → loss → backward → optimizer.step 的标准流程
-- **模型保存与加载**：state_dict、checkpoint 的使用
+- **模型保存与加载**：state_dict、checkpoint（训练中途存下的模型参数快照）的使用
 - **基本调试**：用 `torch.cuda.memory_summary()` 查看显存使用、用 `torch.profiler` 做简单性能分析
 
 **通信拓扑**
 
-分布式训练和多卡推理都离不开高效的卡间、机间通信。这部分知识是后续理解分布式并行策略的前提——如果不知道 NVLink 和 PCIe 的带宽差了一个数量级，就无法理解"为什么张量并行不能跨机"。
+分布式训练和多卡推理都离不开高效的卡间、机间通信。这部分知识是后续理解分布式并行策略的前提——如果不知道 NVLink（GPU 之间的高速直连通道）和 PCIe（主板上的通用扩展总线）的带宽差了一个数量级，就无法理解"为什么张量并行不能跨机"。
 
 - **单机内部通信**：NVLink / NVSwitch 的带宽与拓扑。NVLink 是同一机箱内 GPU 之间的专用高速通道，可以把它想象成工厂园区内的专用传送带
-- **多机间通信**：InfiniBand（IB）网络、RoCE 协议。IB 则是跨城市的高速铁路，带宽比 NVLink 低但能连接远距离节点
-- **集合通信原语**：AllReduce、AllGather、ReduceScatter 的含义与开销——这是分布式训练中最频繁的操作，理解它们的通信量公式是分析并行策略开销的基础
+- **多机间通信**：InfiniBand（IB）网络、RoCE 协议（让以太网也能直接读写对方内存的高速协议）。IB 则是跨城市的高速铁路，带宽比 NVLink 低但能连接远距离节点
+- **集合通信原语**（多张卡协同完成一次数据交换的基本操作）：AllReduce（把各卡的梯度求和再分给所有卡）、AllGather（把各卡手里的那份数据收集到每张卡上）、ReduceScatter（各卡数据求和后按份分回各卡）的含义与开销——这是分布式训练中最频繁的操作，理解它们的通信量公式是分析并行策略开销的基础
 - **NCCL**：NVIDIA 集合通信库的基本用法与调优
 
 ### 0.2 推荐资料
@@ -108,7 +108,7 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 - **Transformer 白板默写**：不看资料，能画出一个 Pre-Norm Transformer Decoder Block 的完整结构（RMSNorm → Masked Self-Attention → 残差相加 → RMSNorm → FFN → 残差相加），标注每一步的输入输出维度（如 (B, S, D) → (B, S, D)），并解释 Attention 中 Q、K、V 矩阵是怎么从输入通过线性投影得到的
 - **维度推导**：给定一个 7B 模型的配置（hidden_dim=4096, num_heads=32, num_layers=32, FFN 中间维度 11008 且使用 SwiGLU, vocab_size=32000），能手算出总参数量的近似值（Attention 权重 + FFN 权重 + Embedding），误差不超过 20%（参考答案约 6.7B）
 - **PyTorch 训练脚本**：能独立写出一个完整的 PyTorch 训练循环（不借助 Trainer 类），包含 DataLoader、forward、loss 计算、backward、optimizer step、学习率调度、checkpoint 保存，并在 GPU 上跑通
-- **C++ 基础读写**：能读懂一个简单的 CUDA kernel 的 host 端代码（malloc、memcpy、kernel launch、free），理解 CPU 和 GPU 之间的数据搬运流程
+- **C++ 基础读写**：能读懂一个简单的 CUDA kernel 的 host 端（CPU 这一侧）代码（malloc、memcpy、kernel launch、free），理解 CPU 和 GPU 之间的数据搬运流程
 - **Linux 日常**：能在服务器上独立完成：SSH 登录、tmux 管理会话、conda/pip 管理环境、查看 GPU 状态（nvidia-smi）、用 git 管理代码、写简单的 bash 脚本批量提交任务
 - **拓扑感知**：在一台 8 卡机器上执行 `nvidia-smi topo -m`，能看懂输出矩阵里的 NV12、SYS、NODE 等标记，判断哪些卡之间走 NVLink、哪些走 PCIe
 - **集合通信直觉**：能画出 AllReduce、AllGather、ReduceScatter 三种操作的数据流示意图，说清每种操作的通信量公式（如 Ring AllReduce 的通信量 ≈ 2(N-1)/N × 数据量），理解为什么 NVLink 和 IB 的带宽差距直接决定了哪些并行策略能跨机
@@ -125,23 +125,23 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 理解 GPU 硬件是写好 CUDA kernel 的前提。你可以把一块 GPU 想象成一座**拥有数千个简单工人的超级工厂**——每个工人（CUDA Core）只会做最基本的加减乘除，但胜在人多力量大，成千上万人同时开工，吞吐量远超只有几个高级工程师（CPU 核心）的小作坊。
 
-- **GPU 核心架构**：SM（流多处理器）、Tensor Core、CUDA Core 的区别与协作
-- **主流 GPU 规格对比**：A100 / H100 / H200 / B200 的算力、显存带宽、HBM 容量，以及各代新增的低精度格式（Hopper 的 FP8、Blackwell 的 FP4）
+- **GPU 核心架构**：SM（流多处理器，GPU 里管一组线程的计算单元）、Tensor Core（专门做矩阵乘法的硬件单元）、CUDA Core 的区别与协作
+- **主流 GPU 规格对比**：A100 / H100 / H200 / B200 的算力、显存带宽、HBM（显卡上的高带宽显存）容量，以及各代新增的低精度格式（Hopper 的 FP8、Blackwell 的 FP4）
 - **Memory Wall**：为什么显存带宽瓶颈往往比算力瓶颈更致命——好比一个超级快的厨师，刀工和火候都没问题，但食材传送带太慢，厨师大部分时间都在等菜上桌
 - **存储层次结构**：寄存器 > 共享内存 > L1/L2 Cache > HBM > 主机内存。写 kernel 的核心就是在这个层次结构中最大化数据复用，减少对慢速存储的访问
 
 **CUDA 编程基础**
 
-- 编程模型：Grid / Block / Thread 层级，线程索引计算
+- 编程模型：Grid / Block / Thread 层级（线程按网格→线程块→单个线程三级组织），线程索引计算
 - 内存模型：全局内存、共享内存、寄存器、常量内存的特性与用法
-- 关键概念：Warp（32 个线程组成的最小调度单位，GPU 每次下达指令都是以 Warp 为单位，就像军队里以"班"为单位行动）、Bank Conflict、Coalesced Access、Occupancy
+- 关键概念：Warp（32 个线程组成的最小调度单位，GPU 每次下达指令都是以 Warp 为单位，就像军队里以"班"为单位行动）、Bank Conflict（多个线程同时访问共享内存同一存储体而被迫排队）、Coalesced Access（相邻线程访问相邻内存，合并成一次大访问）、Occupancy（GPU 上实际在跑的线程占可容纳上限的比例）
 - 核心直觉："内存访问模式决定运行速度"
 
 **常见算子实现与优化**
 
-- Reduce：并行归约的多种实现与优化（Warp Shuffle、多级归约）
-- GEMM：矩阵乘法的分块、向量化、Shared Memory Tiling、利用 Tensor Core
-- Softmax：Online normalizer calculation，高效 Softmax kernel
+- Reduce（把一堆数合并成一个数，如求和）：并行归约的多种实现与优化（Warp Shuffle（线程间直接交换寄存器数据）、多级归约）
+- GEMM（通用矩阵乘法，深度学习的核心运算）：矩阵乘法的分块、向量化、Shared Memory Tiling（把数据分块搬进共享内存反复使用）、利用 Tensor Core
+- Softmax：Online normalizer calculation（不用两遍扫描、边遍历边更新最大值的算法），高效 Softmax kernel
 - 算子融合：将多个小算子合并为一个 kernel，减少全局内存读写
 
 **Attention 算子**
@@ -150,13 +150,13 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 - FlashAttention-3：在 Hopper 架构上进一步拉高利用率
 - Flash-Decoding / FlashDecoding++：面向 Decode 阶段的 Attention 加速
 - FlashInfer：可定制 Attention 引擎，面向 Serving 的可组合格式与异构 KV 存储
-- 分页 KV 的 Attention Kernel：vLLM 早期的 `paged_attention` CUDA Kernel，以及 vLLM V1 通过 FlashAttention / FlashInfer 等后端直接读取分页 KV Cache 的方式
+- 分页 KV 的 Attention Kernel：vLLM（一个开源 LLM 推理引擎）早期的 `paged_attention` CUDA Kernel，以及 vLLM V1 通过 FlashAttention / FlashInfer 等后端直接读取分页 KV Cache 的方式
 
 **AI 编译器**
 
 - Triton：OpenAI 开源的 GPU 编程语言，大幅降低高效算子编写门槛
 - TVM / XLA：计算图优化与代码生成
-- `torch.compile`：PyTorch 2.x 的编译模式，理解 Graph Break 与性能收益
+- `torch.compile`：PyTorch 2.x 的编译模式，理解 Graph Break（编译时被迫打断、退回逐步执行的地方）与性能收益
 
 ### 1.2 推荐资料
 
@@ -192,12 +192,12 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 - **硬件参数直觉**：拿到一块 H100，不查资料能说出 HBM 容量（80GB）、HBM 带宽（~3.35TB/s）、L2 大小（50MB）、共享内存上限（228KB/SM）的量级，并解释为什么"显存带宽"往往比"算力"先成为瓶颈
 - **带宽估算**：给定一个 AllReduce 操作的数据量（比如 2GB 梯度），能估算在 NVLink 4.0（单向 450GB/s per GPU，双向 900GB/s）vs PCIe Gen5 x16（单向 64GB/s）下的理论耗时差异
-- **Reduce 三连**：从最朴素的全局内存原子加开始，写一个 Reduce Sum kernel；然后用共享内存 + 树形归约消除原子操作；最后用 Warp Shuffle 干掉共享内存，三个版本跑 Nsight Compute 对比 throughput，能说清每一步优化到底省在哪里
+- **Reduce 三连**：从最朴素的全局内存原子加（多线程同时累加同一地址也不出错的原子操作）开始，写一个 Reduce Sum kernel；然后用共享内存 + 树形归约消除原子操作；最后用 Warp Shuffle 干掉共享内存，三个版本跑 Nsight Compute 对比 throughput，能说清每一步优化到底省在哪里
 - **Bank Conflict 直觉**：手动构造一个 32x32 矩阵转置 kernel，先写一个有 32-way bank conflict 的版本，再加一列 padding 消除冲突，用 Nsight Compute 的 Shared Memory 面板验证 conflict 数从几十降到 0
 - **GEMM 分块**：实现一个基于 Shared Memory Tiling 的 GEMM kernel，在 1024x1024 矩阵上与 cuBLAS 对比，达到其 50% 以上的性能即为合格——这个过程中你会真正理解"为什么访存模式决定一切"
-- **FlashAttention 白板推导**：不看论文，能在白板上画出 FlashAttention 的 tiling 过程——以 V1 为例，外层循环遍历 KV 的 block，内层循环遍历 Q 的 block（V2 把两层循环对调为外层 Q、内层 KV），每个 tile 在 SRAM 中完成 QK^T → scale → mask → softmax → PV，用 online softmax 避免两次遍历，关键是说清楚为什么额外显存从 O(N^2) 降到了 O(N)（不再物化 N×N 矩阵），以及 HBM 访问量为什么从 Θ(N^2) 降到 Θ(N^2·d^2/M)（M 为 SRAM 大小，d^2 远小于 M，仍随 N^2 增长但常数大幅减小）
+- **FlashAttention 白板推导**：不看论文，能在白板上画出 FlashAttention 的 tiling 过程——以 V1 为例，外层循环遍历 KV 的 block，内层循环遍历 Q 的 block（V2 把两层循环对调为外层 Q、内层 KV），每个 tile 在 SRAM（GPU 片上超快的小容量内存）中完成 QK^T → scale → mask → softmax → PV，用 online softmax 避免两次遍历，关键是说清楚为什么额外显存从 O(N^2) 降到了 O(N)（不再物化 N×N 矩阵），以及 HBM 访问量为什么从 Θ(N^2) 降到 Θ(N^2·d^2/M)（M 为 SRAM 大小，d^2 远小于 M，仍随 N^2 增长但常数大幅减小）
 - **Triton 上手**：用 Triton 实现一个 fused Softmax kernel（参考官方教程），与 PyTorch 原生实现对比正确性和性能，体会 Triton 的 block-level 编程模型与 CUDA 的 thread-level 编程模型有何不同
-- **Profiling 实战**：用 Nsight Systems 抓一次训练 iteration 的 trace，能指出 GPU idle gap 是来自 CPU 数据预处理、通信等待、还是 kernel launch overhead；用 Nsight Compute 打开一个 kernel 报告，能读懂 SOL（Speed of Light）面板判断该 kernel 是 memory bound 还是 compute bound
+- **Profiling 实战**：用 Nsight Systems 抓一次训练 iteration 的 trace（程序运行的时间线记录），能指出 GPU idle gap 是来自 CPU 数据预处理、通信等待、还是 kernel launch overhead；用 Nsight Compute 打开一个 kernel 报告，能读懂 SOL（Speed of Light，与硬件理论峰值对比）面板判断该 kernel 是 memory bound 还是 compute bound
 
 ---
 
@@ -211,7 +211,7 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 第零层已经介绍了标准 Transformer 的结构，这里关注的是那些直接影响分布式切分策略和通信开销的架构变种：
 
-- Attention 变种：MHA → MQA → GQA → MLA 的演进。MQA/GQA 通过共享 KV Head 减少 KV Cache 大小，MLA（DeepSeek V2）用低秩压缩进一步降低 KV 显存——这些变种直接影响 TP 切分方式和推理显存规划
+- Attention 变种：MHA（标准多头注意力）→ MQA（所有头共用一份 K/V）→ GQA（把头分组、每组共用一份 K/V）→ MLA 的演进。MQA/GQA 通过共享 KV Head 减少 KV Cache 大小，MLA（DeepSeek V2）用低秩压缩进一步降低 KV 显存——这些变种直接影响 TP（张量并行，把矩阵切到多卡）切分方式和推理显存规划
 - FFN 变种：混合专家模型 MoE（DeepSeekMoE）。MoE 的稀疏激活特性让并行策略从"切矩阵"变成"分专家"，引入 Expert Parallelism 这一新维度
 
 **优化器**
@@ -233,7 +233,7 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 **模型并行（3D 并行）**
 
 - 张量并行（TP）：将矩阵乘法沿特定维度切分到多卡，通信密集，通常限于单机
-- 流水线并行（PP）：将模型不同层切分到不同 GPU，像流水线一样传递数据。核心问题是流水线气泡（Bubble），GPipe、1F1B、Interleaved 1F1B 等调度方式都在压缩气泡
+- 流水线并行（PP）：将模型不同层切分到不同 GPU，像流水线一样传递数据。核心问题是流水线气泡（Bubble，流水线里有的卡空等造成的空闲时间），GPipe、1F1B、Interleaved 1F1B 等调度方式都在压缩气泡
 - 序列并行（SP）：沿序列维度切分，与 TP 配合减少激活显存
 
 **长序列与 MoE 并行**
@@ -248,7 +248,7 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
   - ZeRO-2：优化器状态 + 梯度切分
   - ZeRO-3：优化器状态 + 梯度 + 参数切分（用通信换显存）
 - 混合精度训练：FP16 / BF16 / FP8 训练，减少显存占用与计算开销。相当于平时用草稿本（低精度）算题提高速度，只在最关键的步骤用正式答题纸（高精度）保证结果准确
-- 梯度累积：在有限显存下模拟更大的有效 Batch Size
+- 梯度累积（攒几个小 batch 的梯度再更新一次参数）：在有限显存下模拟更大的有效 Batch Size
 - Activation Checkpointing（重计算）：用计算换显存，只保存部分激活值，需要时重新算一遍。好比考试时不把每道草稿都留着占桌面，只记住关键中间结果，需要时重新推导一遍
 
 **训练框架**
@@ -294,9 +294,9 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 **知识点**
 
-- LLM 推理的两阶段：Prefill（处理输入）与 Decode（逐 token 生成）
+- LLM 推理的两阶段：Prefill（一次性处理整个输入 prompt 的阶段）与 Decode（逐 token 生成）
 - KV Cache：自回归生成中的"显存刺客"，理解其生命周期和碎片问题。KV Cache 就像考试时的草稿纸——把已经算过的中间结果记下来，后续生成每个新 token 时就不用从头算起，但草稿纸用多了也会占满整张桌子
-- 关键性能指标：TTFT（首 token 延迟）、TPOT（每 token 延迟）、吞吐量（token/s）、P50/P95 尾延迟
+- 关键性能指标：TTFT（首 token 延迟，从发出请求到看到第一个 token 的等待时间）、TPOT（每 token 延迟，前后两个输出 token 的平均间隔）、吞吐量（token/s）、P50/P95 尾延迟（P95 指 95% 的请求都快于这个耗时）
 
 **推荐资料**
 
@@ -311,9 +311,9 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 把自己当成一个刚拿到推理需求的工程师，回答以下问题：
 
-- **两阶段直觉**：同事问你"为什么 Prefill 快但 Decode 慢"，你能秒答：Prefill 一次处理整个 prompt，矩阵大、算力利用率高（compute bound）；Decode 每步只生成一个 token，矩阵退化成向量，大部分时间在等显存搬运 KV Cache（memory bound）
+- **两阶段直觉**：同事问你"为什么 Prefill 快但 Decode 慢"，你能秒答：Prefill 一次处理整个 prompt，矩阵大、算力利用率高（compute bound，受算力限制）；Decode 每步只生成一个 token，矩阵退化成向量，大部分时间在等显存搬运 KV Cache（memory bound，受显存带宽限制）
 - **KV Cache 算账**：给定 LLaMA-2-7B（32 层、32 头、head_dim=128），上下文长度 4096，batch_size=16，FP16 存储，能手算 KV Cache 总量 = 2 × 32 × 32 × 128 × 4096 × 16 × 2B ≈ 32GB，进而判断 80GB 显卡还剩多少空间给模型参数和临时 buffer
-- **链路拆解**：把一次推理请求从头到尾拆成 tokenize → prefill（GEMM 密集）→ decode loop（逐 token 生成，memory bound）→ sampling（Top-p/Top-k）→ detokenize，能指出在高并发场景下哪个环节最容易成为瓶颈（通常是 decode 阶段的 KV Cache 带宽）
+- **链路拆解**：把一次推理请求从头到尾拆成 tokenize → prefill（GEMM 密集）→ decode loop（逐 token 生成，memory bound）→ sampling（Top-p/Top-k，按概率从候选词里挑下一个词的策略）→ detokenize，能指出在高并发场景下哪个环节最容易成为瓶颈（通常是 decode 阶段的 KV Cache 带宽）
 
 ### 3.2 推理引擎
 
@@ -355,15 +355,15 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 - **端到端部署**：拿到一个 7B 模型，分别用 vLLM 和 SGLang 部署成 OpenAI 兼容 API，用相同的压测脚本（固定并发、输入输出长度）跑出 TTFT、TPOT、throughput 三个指标的对比表
 - **Continuous Batching 原理**：能向非技术同事解释清楚——传统 Static Batching 必须等一批请求全部生成完才能接新请求，短请求被长请求拖累；Continuous Batching 允许已完成的请求随时退出、新请求随时插入，GPU 利用率可以从 30% 拉到 80%+
-- **KV Cache 管理全链路**：从 KV Cache 的分配、使用、碎片化，到 PagedAttention 的虚拟页/物理页映射，再到 Prefix Cache 如何通过 hash 匹配复用已有的 KV 块，能画出完整的数据流
+- **KV Cache 管理全链路**：从 KV Cache 的分配、使用、碎片化，到 PagedAttention 的虚拟页/物理页映射，再到 Prefix Cache 如何通过 hash（哈希，把内容算成短指纹）匹配复用已有的 KV 块，能画出完整的数据流
 - **选型决策**：老板问"我们该用哪个推理框架"，你能给出结构化的回答——追求吞吐和社区生态选 vLLM；多轮对话 / Agent / 结构化输出选 SGLang（RadixAttention + cFSM）；追求极限延迟且愿意投入适配工作选 TensorRT-LLM
 
 ### 3.3 量化
 
 **知识点**
 
-- W8A8（SmoothQuant）：将 activation 的 outlier 难题转移到 weights，工程友好。量化的本质好比把高清照片压缩成缩略图——用更少的比特位表示权重，省下显存和带宽，代价是细节（精度）会有一定损失
-- Weight-only INT4（GPTQ / AWQ）：只量化权重到 3/4-bit，减少显存和带宽占用；推理时靠 Marlin 这类融合 Kernel 在片上反量化
+- W8A8（SmoothQuant，权重和激活值都存成 8 位低精度）：将 activation（每层计算产生的中间激活值）的 outlier（个别特别大、难量化的数值）难题转移到 weights，工程友好。量化的本质好比把高清照片压缩成缩略图——用更少的比特位表示权重，省下显存和带宽，代价是细节（精度）会有一定损失
+- Weight-only INT4（GPTQ / AWQ）：只量化权重到 3/4-bit，减少显存和带宽占用；推理时靠 Marlin 这类融合 Kernel 在片上反量化（把低精度数还原成高精度再算）
 - KV Cache 量化（KIVI / FP8 KV Cache）：KIVI 对 Key 按通道、Value 按 Token 分组做 2-bit 量化；FP8 KV Cache 是 vLLM 等引擎里更常用的工程方案，长上下文场景收益明显
 - FP8 量化：Hopper 与 Ada 架构的 Tensor Core 原生支持，精度与性能的平衡点
 - NVFP4 / MXFP4：Blackwell 架构原生支持的 4-bit 浮点格式，用微块缩放（每 16 或 32 个元素共享一个 Scale）控制误差
@@ -396,7 +396,7 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 - **方案选择**：团队要上线一个 70B 模型但只有 2 张 A100 80GB，你能快速判断：FP16 权重约 140GB，两卡共 160GB，放下权重后只剩约 20GB 给 KV Cache 和临时 buffer，并发上不去；W8A8 把权重压到约 70GB，两卡 TP 部署能留出充足的 KV Cache 空间；INT4 weight-only 压到约 35GB，单卡就能放下，但要评估精度损失和 kernel 效率。另外 A100 的 Tensor Core 不支持 FP8，FP8 方案在这台机器上用不了
 - **动手验证**：用 vLLM 或 TensorRT-LLM 分别加载同一模型的 FP16 和 AWQ-INT4 版本，跑同一组 benchmark prompt，输出 throughput 对比 + 几组生成结果的人工比对，能写成一个可复用的评测报告
-- **反直觉理解**：别人说"量化位数越低越快"，你能解释为什么某些场景下 INT4 反而比 INT8 慢——小 batch 的 Decode 是 memory bound，W4A16 少搬一半权重，通常更快；batch 变大进入 compute bound 后，W4A16 要先把权重反量化回 FP16 再用 FP16 Tensor Core 计算，而 W8A8 直接走 INT8 Tensor Core（算力约为 FP16 的 2 倍），此时 INT8 反而更快
+- **反直觉理解**：别人说"量化位数越低越快"，你能解释为什么某些场景下 INT4 反而比 INT8 慢——小 batch 的 Decode 是 memory bound，W4A16（权重 4 位、激活 16 位的量化方案）少搬一半权重，通常更快；batch 变大进入 compute bound 后，W4A16 要先把权重反量化回 FP16 再用 FP16 Tensor Core 计算，而 W8A8 直接走 INT8 Tensor Core（算力约为 FP16 的 2 倍），此时 INT8 反而更快
 - **故障排查**：量化后模型输出质量明显下降，你能列出排查清单——某些层的 activation outlier 特别大（需要 per-channel 或 SmoothQuant 处理）、量化校准数据不具代表性、某些特殊结构（如 MoE 的 gate）不适合低 bit 量化
 
 ### 3.4 Speculative Decoding
@@ -407,7 +407,7 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 - Medusa：不用外部 Draft 模型，通过多个 Decoding Heads 预测多 token 再并行验证
 - EAGLE-2 / EAGLE-3：在 Target 模型的隐藏状态上训练轻量 Draft 头。EAGLE-2 用 Draft 置信度动态构建候选树，EAGLE-3 改为融合多层特征并在训练时模拟推理过程，接受率进一步提高
 - MTP（Multi-Token Prediction）：DeepSeek-V3 训练时附带的多 Token 预测模块，推理时可以直接当 Draft 使用
-- N-gram / Suffix：不需要任何 Draft 模型，从 prompt 或已生成文本中匹配候选，适合代码编辑、RAG 等重复内容多的场景
+- N-gram（连续几个词组成的片段）/ Suffix：不需要任何 Draft 模型，从 prompt 或已生成文本中匹配候选，适合代码编辑、RAG（先检索资料再让模型回答）等重复内容多的场景
 - Block Verification：将 token 级验证升级为 block 级联合验证，进一步提速
 
 **推荐资料**
@@ -427,9 +427,9 @@ AI Infra 不是从零开始学的领域——它建立在编程能力、数学�
 
 Speculative Decoding 的精髓在于"用空间换时间、用并行换串行"，检验时重点考察对正确性和收益边界的理解：
 
-- **正确性保证**：面试官问"Speculative Decoding 会不会改变模型的输出分布"，你能回答：不会，因为 rejection sampling 机制保证了接受的 token 严格服从 target model 的分布——Draft model 猜对了直接用，猜错了按照 target 与 draft 的概率差做修正采样，数学上等价于直接从 target model 采样
+- **正确性保证**：面试官问"Speculative Decoding 会不会改变模型的输出分布"，你能回答：不会，因为 rejection sampling（先按草稿分布采样、再按概率决定接受或修正的拒绝采样）机制保证了接受的 token 严格服从 target model 的分布——Draft model 猜对了直接用，猜错了按照 target 与 draft 的概率差做修正采样，数学上等价于直接从 target model 采样
 - **收益实测**：用 vLLM 的 speculative decoding 功能，分别在代码生成（高接受率场景）和开放对话（低接受率场景）上跑 benchmark，能解释为什么前者加速明显（代码 token 可预测性强，Draft 猜中率高）而后者收益有限甚至为负
-- **不赚的边界**：能列出至少 3 种 speculative decoding 效果不佳的情况——高温度采样时 Draft 命中率骤降、batch size 已经很大时额外的 Draft forward pass 抢占计算资源、Draft model 与 Target model 能力差距过大导致 acceptance rate < 50%
+- **不赚的边界**：能列出至少 3 种 speculative decoding 效果不佳的情况——高温度采样时 Draft 命中率骤降、batch size 已经很大时额外的 Draft forward pass 抢占计算资源、Draft model 与 Target model 能力差距过大导致 acceptance rate（草稿 token 被接受的比例）< 50%
 - **工程耦合风险**：能指出 speculative decoding 与其他优化技术的冲突点——比如与量化叠加时 Draft model 的精度下降可能进一步降低接受率；与 Continuous Batching 叠加时不同请求的 speculative 长度不同，调度复杂度上升
 
 ### 3.5 系统架构：Prefill/Decode 解耦
@@ -439,8 +439,8 @@ Speculative Decoding 的精髓在于"用空间换时间、用并行换串行"，
 - 核心问题：Prefill 与 Decode 混合 batching 造成资源耦合与互扰，导致尾延迟爆炸。这就像餐厅里让同一个厨师既负责快速出小炒（Decode 低延迟）又负责慢炖大菜（Prefill 重计算），互相拖累；解耦就是把快餐区和慢炖区分开，各配专属厨师
 - DistServe（OSDI'24）：系统化论证并实现 Prefill/Decode 解耦，围绕 goodput 调度
 - Splitwise（ISCA'24）：将 Prefill 和 Decode 分配到不同 GPU 池，优化吞吐与成本
-- TaiChi（2025）：将聚合与解耦统一，面向不同 SLO 组合做最优 goodput
-- Goodput：满足 SLO 的有效吞吐，区别于裸 QPS
+- TaiChi（2025）：将聚合与解耦统一，面向不同 SLO（服务等级目标，如延迟上限）组合做最优 goodput
+- Goodput：满足 SLO 的有效吞吐，区别于裸 QPS（每秒请求数）
 
 **推荐资料**
 
@@ -491,7 +491,7 @@ Prefill/Decode 解耦是系统架构层面的优化，检验重点在于理解"�
 - **指标全集**：每次性能评测输出的报告至少包含 6 个指标——QPS、TTFT（P50/P95）、TPOT（P50/P95）、端到端 throughput（token/s）、GPU 显存占用峰值、GPU 利用率，缺任何一个都可能遗漏瓶颈
 - **Benchmark 可复现**：你的 benchmark 配置（模型、batch size、输入输出长度、并发数、硬件型号、驱动版本）全部写在一个 config 文件里，任何人拿到这个文件都能复现你的结果，两次测试之间只改一个变量
 - **回归定位**：某次代码提交后 TPOT P95 退化了 15%，你能用 `git bisect` 缩小到具体 commit，再用 Nsight Systems 对比退化前后的 trace 差异——是某个 kernel 变慢了、新增了一次不必要的 sync、还是 batch 调度策略变了
-- **上线门禁**：能给团队制定一套简单可执行的性能门禁规则——比如"TPOT P95 退化超过 5% 则 block merge"、"显存占用增长超过 10% 需要附上分析报告"，并集成到 CI 流程中自动执行
+- **上线门禁**：能给团队制定一套简单可执行的性能门禁规则——比如"TPOT P95 退化超过 5% 则 block merge"、"显存占用增长超过 10% 需要附上分析报告"，并集成到 CI（提交代码后自动跑检查的流水线）流程中自动执行
 
 ### 3.7 分布式推理与生产部署
 
@@ -499,7 +499,7 @@ Prefill/Decode 解耦是系统架构层面的优化，检验重点在于理解"�
 
 - 分布式推理：单卡放不下或吞吐不够时，用 TP、PP、DP 和 EP 把模型铺到多卡多机。MoE 大模型常用"Attention 走 DP、专家走 EP"的组合，多节点部署可借助 Ray 等编排工具
 - 生产部署：容器化与 Kubernetes 部署、Prometheus 指标与可观测性、按队列长度或 KV Cache 占用做自动扩缩容、Prefix Cache 感知的负载均衡、容量规划
-- 端侧推理：模型导出、端侧运行时（如 ExecuTorch、llama.cpp）、CPU/GPU/NPU 异构执行，以及量化和内存优化
+- 端侧推理：模型导出、端侧运行时（如 ExecuTorch、llama.cpp）、CPU/GPU/NPU（手机等设备上的神经网络加速芯片）异构执行，以及量化和内存优化
 
 **推荐资料**
 
@@ -512,7 +512,7 @@ Prefill/Decode 解耦是系统架构层面的优化，检验重点在于理解"�
 
 **检验标准**
 
-- **并行度选择**：给定一个 70B Dense 模型和一台 8 卡 H100 机器，能说清 TP=8 与 TP=4 + DP=2 两种部署方式在单请求延迟、总吞吐和 KV Cache 容量上的差别
+- **并行度选择**：给定一个 70B Dense（稠密，所有参数每步都参与计算）模型和一台 8 卡 H100 机器，能说清 TP=8 与 TP=4 + DP=2 两种部署方式在单请求延迟、总吞吐和 KV Cache 容量上的差别
 - **扩缩容指标**：能解释为什么 LLM 服务不适合只按 GPU 利用率扩缩容，而要结合排队请求数、KV Cache 使用率和 TTFT 等指标
 
 ### 3.8 优化选型决策树
@@ -539,7 +539,7 @@ TTFT 主要受 Prefill 阶段影响。Prefill 需要一次性处理完整个 pro
 | 子症状 | 诊断方法 | 推荐方案 |
 |--------|---------|---------|
 | prompt 很长（数千到数万 token） | 观察 prefill 耗时是否随 prompt 长度线性甚至超线性增长 | Chunked Prefill 分块处理，避免长 prefill 独占 GPU；升级到更高效的 GEMM kernel |
-| CPU 或调度成为瓶颈 | 用 Nsight Systems 抓 trace，看 GPU idle gap 是否由 host 端引起 | 排查 tokenizer、数据预处理等 CPU 开销；考虑换用调度更成熟的推理引擎 |
+| CPU 或调度成为瓶颈 | 用 Nsight Systems 抓 trace，看 GPU idle gap 是否由 host 端引起 | 排查 tokenizer（把文本切成 token 的工具）、数据预处理等 CPU 开销；考虑换用调度更成熟的推理引擎 |
 | 大量请求共享相同前缀（如系统 prompt） | 统计请求的 prompt 前缀重复率 | 开启 Prefix Cache（vLLM）或 RadixAttention（SGLang），复用已计算的 KV Cache |
 
 **[B] TPOT 过高——生成过程像挤牙膏**
@@ -552,7 +552,7 @@ Decode 阶段每步只生成一个 token，矩阵退化成向量运算，是典�
 | 逐 token 串行生成的本质限制 | 单请求 TPOT 已逼近理论下限，但用户仍嫌慢 | Speculative Decoding（EAGLE-3 / MTP / N-gram），用"猜测+验证"打破串行瓶颈 |
 | 并发不足，GPU 算力没喂饱 | GPU 利用率低于 60%，每个 batch 只有少量请求 | 开启 Continuous Batching + 提高并发请求数，把 batch 做大以提升计算密度 |
 
-**[C] 显存不够——OOM 或并发上不去**
+**[C] 显存不够——OOM（Out of Memory，显存不够用）或并发上不去**
 
 显存是推理场景中最稀缺的资源，被两大块占据：模型权重和 KV Cache。根据谁占大头来选择方案：
 
@@ -609,7 +609,7 @@ Decode 阶段每步只生成一个 token，矩阵退化成向量运算，是典�
 1. 在 GPU 集群上部署百亿 / 千亿参数模型，优化端到端性能
 2. 建立完整的性能分析与回归体系
 3. 研究 Prefill/Decode 解耦等前沿系统架构
-4. 跟踪最新技术迭代（FP8/FP4 低精度、RDMA 网络优化、新架构适配等）
+4. 跟踪最新技术迭代（FP8/FP4 低精度、RDMA（网络直接读写对方内存，不经过 CPU）网络优化、新架构适配等）
 
 **方向选择提示**：大规模预训练岗位集中在少数拥有万卡集群的团队，名额有限；推理优化、算子开发和训练/推理框架岗位的需求面更广。如果以求职为目标，可以优先在这几个方向上做出可展示的项目。
 

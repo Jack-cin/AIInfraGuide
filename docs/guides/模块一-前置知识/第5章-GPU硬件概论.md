@@ -9,12 +9,12 @@ tags: ["GPU", "硬件架构", "NVLink", "Roofline", "存储层次"]
 
 ## 本章简介
 
-在动手写 CUDA 代码之前，必须先搞清楚"工厂怎么布局"——GPU 的硬件架构直接决定了你写出的代码能跑多快。
+在动手写 CUDA（NVIDIA 的 GPU 编程模型）代码之前，必须先搞清楚"工厂怎么布局"——GPU 的硬件架构直接决定了你写出的代码能跑多快。
 
-**GPU 架构总览**对比 CPU vs GPU 的设计哲学差异（延迟优化 vs 吞吐优化），介绍 SM、CUDA Core、Tensor Core 的层次结构，以及 Warp（32 线程最小调度单位）的概念。
+**GPU 架构总览**对比 CPU vs GPU 的设计哲学差异（延迟优化 vs 吞吐优化），介绍 SM（GPU 上的计算单元，一块卡有上百个）、CUDA Core（SM 里做普通浮点运算的小核心）、Tensor Core（专门做矩阵乘加的硬件单元）的层次结构，以及 Warp（32 线程最小调度单位）的概念。
 
-**GPU 存储层次**详解从寄存器到 HBM 再到主机内存的完整存储层次，包括各级存储的容量、带宽、延迟量级，以及 Memory Wall 问题——为什么显存带宽往往比算力先成为瓶颈。
+**GPU 存储层次**详解从寄存器到 HBM（GPU 上的高带宽显存）再到主机内存的完整存储层次，包括各级存储的容量、带宽、延迟量级，以及 Memory Wall 问题——为什么显存带宽往往比算力先成为瓶颈。
 
-**主流 GPU 规格对比**列出 A100/H100/H200/B200 的关键参数，引入 Arithmetic Intensity 和 Roofline Model 的概念。
+**主流 GPU 规格对比**列出 A100/H100/H200/B200 的关键参数，引入 Arithmetic Intensity（每搬运一字节数据能做多少次计算）和 Roofline Model（判断程序受算力还是带宽限制的模型）的概念。
 
-**互联拓扑**介绍单机 NVLink/NVSwitch 和多机 InfiniBand 网络，解读 `nvidia-smi topo -m` 输出，理解为什么互联带宽直接决定并行策略的选择。
+**互联拓扑**介绍单机 NVLink（GPU 之间的高速直连链路）/NVSwitch（把多块 GPU 全连起来的交换芯片）和多机 InfiniBand（机间高速网络），解读 `nvidia-smi topo -m` 输出，理解为什么互联带宽直接决定并行策略的选择。

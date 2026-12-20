@@ -9,7 +9,7 @@ tags: ["MoE", "Expert Parallelism", "All-to-All", "负载均衡", "稀疏模型"
 
 ## 📖 本章概述
 
-MoE（Mixture of Experts）是当前千亿/万亿参数模型（DeepSeek-V3、Mixtral 等）的主流架构——用稀疏激活在不显著增加计算量的前提下扩大参数规模。MoE 引入了一种全新的并行维度：**Expert Parallelism（EP）**，及其标志性的 All-to-All 通信模式。本章独立成章，因为它的通信模式、负载均衡问题与稠密模型的并行有本质区别。
+MoE（Mixture of Experts，多个专家网络、每个词元只挑少数几个来算）是当前千亿/万亿参数模型（DeepSeek-V3、Mixtral 等）的主流架构——用稀疏激活在不显著增加计算量的前提下扩大参数规模。MoE 引入了一种全新的并行维度：**Expert Parallelism（EP，把不同专家分放到不同 GPU 上的并行方式）**，及其标志性的 All-to-All 通信模式（每张卡给其他卡各发一份不同数据）。本章独立成章，因为它的通信模式、负载均衡问题与稠密模型的并行有本质区别。
 
 ---
 
@@ -17,15 +17,15 @@ MoE（Mixture of Experts）是当前千亿/万亿参数模型（DeepSeek-V3、Mi
 
 ### 1. MoE 模型结构回顾
 
-- 稠密 FFN → 稀疏 MoE：用 $E$ 个 Expert 替换单个 FFN
-- Router（Gating Network）：为每个 token 选择 Top-K 个 Expert
+- 稠密 FFN（每个词元各自过一遍的前馈网络）→ 稀疏 MoE：用 $E$ 个 Expert（专家，每个是一个独立的小前馈网络）替换单个 FFN
+- Router（Gating Network）：为每个 token 选择 Top-K 个 Expert（路由器，决定词元交给哪几位专家）
 - 稀疏激活：参数量 $\times E$，但单 token 计算量只增加 $K$ 倍
 - 容量因子（Capacity Factor）与 token 丢弃
 
 ### 2. Expert Parallelism（EP）
 
 - 核心思想：不同 Expert 放在不同 GPU 上，每卡只存 $\frac{E}{N}$ 个 Expert
-- 与 TP 的区别：TP 切单个权重矩阵，EP 切的是"哪些 Expert 在哪"
+- 与 TP（张量并行，把单个权重矩阵切开分到多卡）的区别：TP 切单个权重矩阵，EP 切的是"哪些 Expert 在哪"
 
 ### 3. All-to-All 通信（本章重点）
 
@@ -43,9 +43,9 @@ MoE（Mixture of Experts）是当前千亿/万亿参数模型（DeepSeek-V3、Mi
 
 ### 5. EP 与其他并行的组合
 
-- EP × DP：EP 组与 DP 组的正交划分
+- EP × DP（数据并行，每卡一份模型、各算一部分数据）：EP 组与 DP 组的正交划分
 - EP × TP：Expert 内部再做张量并行（超大 Expert）
-- EP × PP：MoE 层与稠密层在流水线中的分配
+- EP × PP（流水线并行，把模型按层分段放到不同卡）：MoE 层与稠密层在流水线中的分配
 - 实例：DeepSeek-V3 / Mixtral 的并行配置剖析
 
 ### 6. 动手实验

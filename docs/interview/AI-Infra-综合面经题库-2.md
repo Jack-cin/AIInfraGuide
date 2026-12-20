@@ -11,15 +11,15 @@ tags: ["推理优化", "训练优化", "算子优化", "高性能计算"]
 
 ## 基础知识
 
-1. 请介绍 Flash Attention 的核心原理及实现思路
+1. 请介绍 Flash Attention（分块在片上缓存里算注意力、避免读写大矩阵的加速算法）的核心原理及实现思路
 2. CPU 按列遍历一个行优先存储的矩阵相比按行遍历，性能为何会显著下降？具体是哪个性能指标发生了劣化？
-3. GPU 矩阵转置操作中使用 Shared Memory 有何优势？
-4. Flow Matching 模型的预测目标是什么？如何理解以数据样本 x0 为条件的条件速度场（conditional velocity）？
+3. GPU 矩阵转置操作中使用 Shared Memory（同一线程块内共享的片上高速内存）有何优势？
+4. Flow Matching（让模型学习把噪声沿直线搬到数据的速度场的生成模型）模型的预测目标是什么？如何理解以数据样本 x0 为条件的条件速度场（conditional velocity，给定条件时噪声移动的方向和快慢）？
 5. 如何计算 QwenImage 中的 time shift？
-6. Weight-Only 量化有哪些方案？实现 Weight-Only 量化 CUDA kernel 时如何优化访存？是否了解 Marlin kernel？
-7. Megatron 中序列并行（SP）的实现方式是什么？
-8. DeepSpeed ZeRO Stage 1 与 Stage 2 在通信量上有何差异？论文描述与代码实现之间是否存在差距？
-9. 多 GPU 通信场景下 NVSHMEM 与 NVLink 有什么区别？
+6. Weight-Only 量化（只压权重、激活仍用高精度的量化方式）有哪些方案？实现 Weight-Only 量化 CUDA kernel（在 GPU 上并行执行的小函数）时如何优化访存（数据在内存与计算单元之间的搬运）？是否了解 Marlin kernel（专为权重仅量化矩阵乘优化的高性能 GPU 内核）？
+7. Megatron 中序列并行（SP，把一条长序列切开放到多张卡上算）的实现方式是什么？
+8. DeepSpeed ZeRO（把优化器状态、梯度、参数分片存到各卡以省显存的技术）Stage 1 与 Stage 2 在通信量上有何差异？论文描述与代码实现之间是否存在差距？
+9. 多 GPU 通信场景下 NVSHMEM（让 GPU 直接读写彼此显存的跨卡共享内存库）与 NVLink（GPU 之间的高速直连通道）有什么区别？
 
 ## PyTorch 编程题
 

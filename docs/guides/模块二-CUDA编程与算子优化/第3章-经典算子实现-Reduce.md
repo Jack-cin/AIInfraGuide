@@ -15,8 +15,8 @@ Reduce（归约）是最经典的并行算法之一，也是学习 CUDA 优化�
 
 **共享内存 + 树形归约**在 Block 内使用共享内存进行树形归约，消除 Warp Divergence，处理多 Block 的二次归约问题。
 
-**Warp Shuffle 优化**用 `__shfl_down_sync` 替代共享内存，完全消除 Bank Conflict，实现 Warp 级的高效 Reduce。
+**Warp Shuffle（Warp 内线程直接交换寄存器值的原语）优化**用 `__shfl_down_sync` 替代共享内存，完全消除 Bank Conflict，实现 Warp 级的高效 Reduce。
 
-**多级归约与大规模数据**介绍 Grid-stride loop 处理超大数组的技巧。
+**多级归约与大规模数据**介绍 Grid-stride loop（每个线程按总线程数的步长跨步遍历整个数组的循环写法）处理超大数组的技巧。
 
 **动手实验**：实现三个版本的 Reduce Sum，使用 Nsight Compute 对比 throughput，说清每一步优化到底省在哪里。

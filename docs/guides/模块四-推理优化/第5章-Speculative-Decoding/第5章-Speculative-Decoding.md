@@ -10,12 +10,12 @@ tags: ["Speculative Decoding", "投机解码", "Medusa", "EAGLE", "MTP", "N-gram
 
 ## 📖 本章简介
 
-Decode 慢，是因为大模型每读一遍权重只写出一个 Token。投机解码换了一种分工：让便宜的 Draft 先写一段草稿，再让 Target 一次前向批量验收，猜对的直接收下，猜错的由 Target 改写。只要验收与修正的规则做对，最终输出和 Target 自己逐个生成的分布完全一样。
+Decode（逐词生成输出的阶段）慢，是因为大模型每读一遍权重只写出一个 Token。投机解码换了一种分工：让便宜的 Draft 先写一段草稿，再让 Target 一次前向批量验收，猜对的直接收下，猜错的由 Target 改写。只要验收与修正的规则做对，最终输出和 Target 自己逐个生成的分布完全一样。
 
 本章按"为什么对、怎么猜、什么时候值、怎么测"四步展开：
 
-- **原理**：一轮 Draft + Verify 的流程、接受概率与残差分布、无损证明，以及 KV Cache 怎样回退被拒的草稿。
-- **草稿来源**：独立小模型、并行 Draft、N-gram 与 Suffix Decoding；Medusa、EAGLE 系列等复用 Target 特征的方案；以及模型自带的 MTP 模块。
+- **原理**：一轮 Draft + Verify 的流程、接受概率与残差分布、无损证明，以及 KV Cache（缓存历史 token 的注意力键值，避免重复计算）怎样回退被拒的草稿。
+- **草稿来源**：独立小模型、并行 Draft、N-gram（用历史里连续出现的片段拼草稿）与 Suffix Decoding（复用请求里出现过的后缀片段当草稿）；Medusa、EAGLE 系列等复用 Target 特征的方案；以及模型自带的 MTP（一次预测后续多个 token 的模块）模块。
 - **收益边界**：用"每轮提交多少 Token / 每轮花多久"建立性能账本，分析投机长度、并发、长上下文、量化和流式输出的影响。
 - **实战**：在 vLLM 上用同一个 Target 依次对比普通 Decode、N-gram、独立 Draft 与 EAGLE-3，同时采集接受指标、输出内容和延迟吞吐。
 

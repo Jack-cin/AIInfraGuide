@@ -15,8 +15,8 @@ tags: []
 1. DeepSeek R1 采用了什么注意力优化方案？
 2. 介绍 Transformer 的整体结构。
 3. 当前主流大模型架构相比早期有哪些变化？
-4. GRPO 有哪些改进方法？是否了解 GSPO？
-5. 有哪些常见的 KV Cache 优化方法？
+4. GRPO（组内相对打分、免 critic 的强化学习算法）有哪些改进方法？是否了解 GSPO（把重要性采样粒度从 token 提升到序列级的改进算法）？
+5. 有哪些常见的 KV Cache（缓存历史 token 的 Key/Value，避免重复计算）优化方法？
 
 ### 项目经历
 
@@ -25,4 +25,4 @@ tags: []
 
 ### 编程题
 
-8. 手写实现 Multi-Head Attention，并说明 Masked 矩阵应在哪一步引入。
+8. 手写实现 Multi-Head Attention（把注意力拆成多个头并行计算），并说明 Masked 矩阵（遮住未来位置、防止偷看答案的掩码）应在哪一步引入。

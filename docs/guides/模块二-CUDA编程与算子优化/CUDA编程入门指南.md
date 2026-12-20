@@ -7,7 +7,7 @@ order: 0
 tags: [CUDA, GPU编程, 算子优化, FlashAttention, Triton]
 ---
 
-CUDA 是连接 AI 算法与 GPU 硬件的桥梁，负责把高层的数学计算翻译成 GPU 能最高效执行的机器指令。本文从编程模型、内存模型讲起，到 Reduce/GEMM/Softmax 三大经典算子的实现与优化，再到 FlashAttention 系列 Attention 算子和 Triton 编译器，系统覆盖 AI Infra 从业者需要掌握的 CUDA 编程基础。
+CUDA 是连接 AI 算法与 GPU 硬件的桥梁，负责把高层的数学计算翻译成 GPU 能最高效执行的机器指令。本文从编程模型、内存模型讲起，到 Reduce/GEMM/Softmax 三大经典算子的实现与优化，再到 FlashAttention 系列 Attention 算子和 Triton 编译器，系统覆盖 AI Infra（AI 基础设施，支撑大模型训练与推理的算力与系统工程）从业者需要掌握的 CUDA 编程基础。
 
 <!-- more -->
 
@@ -83,7 +83,7 @@ nvcc -arch=sm_90 hello.cu -o hello    # H100
 nvcc -Xptxas -v hello.cu -o hello
 ```
 
-**编译后发生了什么？** GPU 编译器不是直接生成机器码，而是先得到 **PTX**（一种虚拟指令集 / 中间表示），再在目标 GPU（或装驱动时）即时编译成 **SASS**（流式汇编器，即真正在该代硬件上执行的指令）。这也是为什么你可以写一份 CUDA 代码，将来在一块新物理 GPU 上运行——只要新硬件支持该 PTX 版本，驱动会把它 JIT 成对应的 SASS。理解这一点后，`-arch=sm_90` 等参数的意义就清晰了：它告诉编译器“按 H100 代硬件生成代码”。
+**编译后发生了什么？** GPU 编译器不是直接生成机器码，而是先得到 **PTX**（一种虚拟指令集 / 中间表示），再在目标 GPU（或装驱动时）即时编译成 **SASS**（流式汇编器，即真正在该代硬件上执行的指令）。这也是为什么你可以写一份 CUDA 代码，将来在一块新物理 GPU 上运行——只要新硬件支持该 PTX 版本，驱动会把它 JIT（即时编译，运行时才把中间代码翻成机器码）成对应的 SASS。理解这一点后，`-arch=sm_90` 等参数的意义就清晰了：它告诉编译器“按 H100 代硬件生成代码”。
 
 ---
 
@@ -202,7 +202,7 @@ cudaMemcpy(h_data, d_data, n * sizeof(float), cudaMemcpyDeviceToHost);
 cudaFree(d_data);
 ```
 
-**异步传输与 Stream**
+**异步传输与 Stream（GPU 上按顺序排队执行任务的一条队列）**
 
 默认情况下，`cudaMemcpy` 是同步的（会阻塞 CPU）。使用 Stream 可以实现异步传输和计算重叠：
 
@@ -226,7 +226,7 @@ cudaStreamSynchronize(stream);
 cudaStreamDestroy(stream);
 ```
 
-使用异步传输时，CPU 端内存必须是**锁页内存**（Pinned Memory），否则传输速度会大幅下降：
+使用异步传输时，CPU 端内存必须是**锁页内存**（Pinned Memory，锁定在物理内存里、不会被系统换出的主机内存），否则传输速度会大幅下降：
 
 ```cpp
 // 目的：展示锁页主机内存（Pinned Memory）的分配与释放，它是 cudaMemcpyAsync 实现真正异步与高带宽的前提。
@@ -290,10 +290,10 @@ L1 / L2 Cache               ← 自动管理的硬件缓存
 
 这张图里最值得记住的两点：
 
-1. **层级越靠上越“贵”也越小**：寄存器是线程私有且最快；共享内存在片上、Block 内共享；全局内存在显存（HBM），所有 Block 都能访问但延迟最高。
+1. **层级越靠上越“贵”也越小**：寄存器是线程私有且最快；共享内存在片上、Block 内共享；全局内存在显存（HBM，GPU 专用的高带宽内存），所有 Block 都能访问但延迟最高。
 2. **可编程 vs 自动**：寄存器、共享内存、全局内存通常由程序员显式管理；L1/L2 缓存主要由硬件自动管理，但最内层的 L1 数据缓存有一部分可以被程序员“借用”为共享内存，这正是优化 GEMM、FlashAttention 等算子的关键。
 
-术语上，SM 的 L1 数据缓存由 SRAM 实现，速度约比寄存器慢一个数量级；全局内存由 DRAM 实现，容量大但延迟长。GPU 快速并不是因为它没有内存延迟，而是因为**有足够多的 Warp 可以随时切换来掩盖延迟**。
+术语上，SM 的 L1 数据缓存由 SRAM（片上静态内存，读写快但容量小）实现，速度约比寄存器慢一个数量级；全局内存由 DRAM 实现，容量大但延迟长。GPU 快速并不是因为它没有内存延迟，而是因为**有足够多的 Warp 可以随时切换来掩盖延迟**。
 
 ### 3.2 寄存器（Registers）
 
@@ -384,7 +384,7 @@ float val = data[threadIdx.x * stride]; // 多次事务，浪费带宽
 float val = data[random_index[threadIdx.x]];
 ```
 
-**数据布局优化**——AoS 转 SoA：
+**数据布局优化**——AoS（每个元素的所有字段打包在一起、按元素排列）转 SoA（把同一字段集中存成连续数组）：
 
 ```cpp
 // 目的：对比 AoS（结构体数组）与 SoA（数组结构体）两种数据布局，说明 SoA 能让"取所有 x"变成连续地址、实现合并访问。
@@ -436,7 +436,7 @@ float c = coefficients[idx];
 
 ### 4.1 Warp
 
-Warp 是 GPU 执行的最小调度单位，由 **32 个连续线程** 组成。同一个 Warp 内的线程在同一时刻执行相同的指令（SIMT）。可以把 Warp 想象成一排 32 个士兵齐步走，步调必须一致——如果有人要向左转、有人要向右转，就只能先让一拨人转完，再让另一拨人转，效率减半。
+Warp 是 GPU 执行的最小调度单位，由 **32 个连续线程** 组成。同一个 Warp 内的线程在同一时刻执行相同的指令（SIMT，单指令多线程：一组线程锁步执行同一条指令）。可以把 Warp 想象成一排 32 个士兵齐步走，步调必须一致——如果有人要向左转、有人要向右转，就只能先让一拨人转完，再让另一拨人转，效率减半。
 
 ```
 Block (256 threads)
@@ -574,7 +574,7 @@ printf("Optimal block size: %d\n", blockSize);
 
 用 Nsight Compute 看 `Compute (SM) Throughput` 和 `Memory Throughput` 两个指标，就能快速判断当前 Kernel 卡在哪个屋顶下面。
 
-为了有个具体数字感，下表列出几个现代数据中心 GPU 在 BF16 Tensor Core 情况下的“脊点”（算术强度到多少才能从内存受限转为计算受限）：
+为了有个具体数字感，下表列出几个现代数据中心 GPU 在 BF16（16 位浮点格式，比 FP32 省一半显存和带宽）Tensor Core 情况下的“脊点”（算术强度到多少才能从内存受限转为计算受限）：
 
 | 系统 | 算术带宽 (TFLOPs/s) | 内存带宽 (TB/s) | 脊点 (FLOPs/byte) |
 |------|--------------------:|----------------:|------------------:|
@@ -784,7 +784,7 @@ __global__ void reduce_opt(float* input, float* output, int n) {
 }
 ```
 
-> 📌 Reduce 是典型的 **Memory-Bound** 操作（算术强度仅 0.25 FLOP/Byte），优化核心在于提升内存带宽利用率。更多进阶优化（向量化加载 `float4`、Grid Stride Loop、模板展开等）可参考 [CUDA Reduce 算子优化](/AI%20Infra/CUDA编程与算子优化/CUDA编程进阶/CUDA-Reduce算子优化/) 一文。
+> 📌 Reduce 是典型的 **Memory-Bound** 操作（算术强度仅 0.25 FLOP/Byte），优化核心在于提升内存带宽利用率。更多进阶优化（向量化加载 `float4`、Grid Stride Loop（线程按总线程数的步长跨步遍历整个数组的循环写法）、模板展开等）可参考 [CUDA Reduce 算子优化](/AI%20Infra/CUDA编程与算子优化/CUDA编程进阶/CUDA-Reduce算子优化/) 一文。
 
 ### 6.2 GEMM（矩阵乘法）
 
@@ -879,9 +879,9 @@ __global__ void gemmTiled(float* A, float* B, float* C,
 | 双缓冲（Double Buffering） | 加载与计算重叠 | 一个 Tile 计算时预加载下一个 |
 | Tensor Core (WMMA/CUTLASS) | 数量级提升 | 硬件矩阵乘加速 |
 
-> **Tensor Core 怎么编程？** 在 CUDA C++ 层，可以用 WMMA 内部函数（`wmma::mma_sync`）或直接调用 cuBLAS/CUTLASS；编译器会把矩阵乘加操作变成类似 `HMMA` 的 SASS 指令，由整个 Warp 协同完成一次大矩阵乘加。传统 CUDA Core 更擅长标量运算，Tensor Core 只做矩阵乘加，所以现代高性能 GEMM 的核心工作就是：把 GEMM 拆成很多“Tile”，把每次 Tile 喂给 Tensor Core，同时用寄存器分块和双缓冲保证 Tensor Core 不空转。
+> **Tensor Core 怎么编程？** 在 CUDA C++ 层，可以用 WMMA（Warp 级矩阵乘加编程接口）内部函数（`wmma::mma_sync`）或直接调用 cuBLAS/CUTLASS；编译器会把矩阵乘加操作变成类似 `HMMA` 的 SASS 指令，由整个 Warp 协同完成一次大矩阵乘加。传统 CUDA Core 更擅长标量运算，Tensor Core 只做矩阵乘加，所以现代高性能 GEMM 的核心工作就是：把 GEMM 拆成很多“Tile”，把每次 Tile 喂给 Tensor Core，同时用寄存器分块和双缓冲保证 Tensor Core 不空转。
 
-到了 Hopper / Blackwell（H100/B200）代，进一步把执行粒度从 Warp 扩到 **Warpgroup（4 个 Warp 一组，即 128 线程）**，并引入了 **TMA（Tensor Memory Accelerator）** 来做异步数据搬运。所谓 TMA 可以理解成一个“DMA 搬运工”：它直接负责把全局内存的大 Tile 搬到共享内存 / 寄存器布局，Kernel 不再需要每个 Warp 自己慢吞吞地执行一堆 load 指令。FlashAttention-3 里的 WGMMA、Ping-Pong 流水线，本质上就是这些术语在真实算子里的组合。读到 FA3 时，你看到的“异步性”就是“TMA 搬运 + Tensor Core 计算 + 另一个 Tile 也在加载”重叠起来的意思。
+到了 Hopper / Blackwell（H100/B200）代，进一步把执行粒度从 Warp 扩到 **Warpgroup（4 个 Warp 一组，即 128 线程）**，并引入了 **TMA（Tensor Memory Accelerator，专门异步搬运大块数据的硬件单元）** 来做异步数据搬运。所谓 TMA 可以理解成一个“DMA 搬运工”：它直接负责把全局内存的大 Tile 搬到共享内存 / 寄存器布局，Kernel 不再需要每个 Warp 自己慢吞吞地执行一堆 load 指令。FlashAttention-3 里的 WGMMA、Ping-Pong 流水线，本质上就是这些术语在真实算子里的组合。读到 FA3 时，你看到的“异步性”就是“TMA 搬运 + Tensor Core 计算 + 另一个 Tile 也在加载”重叠起来的意思。
 
 实际工程中，一般直接使用 **cuBLAS**（NVIDIA 官方高度优化的 BLAS 库）或 **CUTLASS**（可定制的模板库）：
 
@@ -1069,9 +1069,9 @@ V2 在 V1 基础上进一步优化了并行策略：
 
 ### 7.5 Flash-Decoding
 
-FlashAttention 主要优化 Prefill 阶段（Q 矩阵很大）。Decode 阶段 Q 只有一个 token，瓶颈不同。
+FlashAttention 主要优化 Prefill（一次性并行处理整段输入提示的阶段）阶段（Q 矩阵很大）。Decode（逐个生成输出 token 的阶段）阶段 Q 只有一个 token（模型处理文本的基本单位），瓶颈不同。
 
-Flash-Decoding 的核心思想：将 KV Cache 沿序列维度分割，多个 Block 并行计算 Attention，最后归约合并。
+Flash-Decoding 的核心思想：将 KV Cache（缓存已算过的注意力 Key/Value，免去重复计算）沿序列维度分割，多个 Block 并行计算 Attention，最后归约合并。
 
 ```
 标准 Decode Attention：
@@ -1087,11 +1087,11 @@ Flash-Decoding：
 
 ### 7.6 FlashInfer
 
-FlashInfer 是一个面向 Serving 场景的可定制 Attention 引擎：
+FlashInfer 是一个面向 Serving（把模型部署成在线服务承接请求）场景的可定制 Attention 引擎：
 
 - 支持 PagedAttention（vLLM 风格的分页 KV Cache）
 - 支持多种 KV 布局（连续、分页、分块）的可组合格式
-- 支持 KV Cache 量化（FP8、INT4）
+- 支持 KV Cache 量化（FP8、INT4，用更低比特的数值压缩存储）
 - 支持 Prefill 和 Decode 的统一接口
 
 ### 7.7 PagedAttention
@@ -1284,7 +1284,7 @@ nsys profile -o timeline ./your_app
 
 用来分析全局时序：
 
-- Kernel 之间是否有 CPU 端空隙（launch overhead）
+- Kernel 之间是否有 CPU 端空隙（launch overhead，CPU 逐个启动 kernel 带来的开销间隙）
 - 数据传输是否与计算重叠
 - 多 Stream 是否真正并发
 - 瓶颈在 Host 端还是 Device 端

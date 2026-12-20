@@ -9,11 +9,11 @@ tags: ["nano-vllm", "源码解读", "推理引擎", "PagedAttention", "连续批
 
 ## 📖 本章简介
 
-第 2 章把推理引擎的核心技术逐个拆开讲了：PagedAttention 怎么管显存、Continuous Batching 怎么填满 GPU、Prefix Cache 怎么复用前缀、Chunked Prefill 怎么统一调度。这些技术点在一个真实引擎里如何拼成一条流水线，是本章要回答的问题。
+第 2 章把推理引擎的核心技术逐个拆开讲了：PagedAttention（把 KV Cache 像内存分页那样按块管理的注意力机制）怎么管显存、Continuous Batching（连续批处理，不等整批结束、谁先完成就把新请求补进来）怎么填满 GPU、Prefix Cache（把多个请求相同开头的计算结果存下来复用）怎么复用前缀、Chunked Prefill（把长 prompt 切成几块分步算）怎么统一调度。这些技术点在一个真实引擎里如何拼成一条流水线，是本章要回答的问题。
 
-本章的方法是读代码。样本是 [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm)，由 Xingkai Yu（GitHub ID `GeeeekExplorer`，主页标注 DeepSeek、南京大学）开源的极简 LLM 推理引擎。项目约 1200 行 Python，覆盖了配置、调度、KV 管理、模型前向和采样的完整链路，并实现了前缀缓存、张量并行、`torch.compile` 和 CUDA Graph。它和 vLLM 的关系，类似 nanoGPT 和大规模训练框架的关系：代码量小到能一次读完，同时保留了工业系统的主干。
+本章的方法是读代码。样本是 [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm)，由 Xingkai Yu（GitHub ID `GeeeekExplorer`，主页标注 DeepSeek、南京大学）开源的极简 LLM（大语言模型）推理引擎（把训练好的模型高效跑起来生成文字的程序）。项目约 1200 行 Python，覆盖了配置、调度、KV（注意力计算里要缓存的 Key/Value 中间结果）管理、模型前向和采样的完整链路，并实现了前缀缓存（不同请求相同的开头部分复用已算好的 KV）、张量并行（把模型权重切到多张卡上分工计算）、`torch.compile` 和 CUDA Graph（把一串 GPU 操作录成图后一次性回放）。它和 vLLM 的关系，类似 nanoGPT 和大规模训练框架的关系：代码量小到能一次读完，同时保留了工业系统的主干。
 
-读完本章，你应该能对着源码目录说清楚一个请求从字符串进来、到第一个 token 输出、再到整段生成结束，中间每一层代码做了什么，并能把这些实现与 vLLM 的设计对应起来。
+读完本章，你应该能对着源码目录说清楚一个请求从字符串进来、到第一个 token（模型读写文字的最小单位）输出、再到整段生成结束，中间每一层代码做了什么，并能把这些实现与 vLLM 的设计对应起来。
 
 > ⏰ **信息时效**：本章代码分析基于 nano-vllm `main` 分支 2026-04-26 的提交（`pyproject.toml` 版本 0.2.0；截至 2026-11-01 仓库约 16.2k stars，MIT 协议），示例模型为 `Qwen/Qwen3-0.6B`。源码仍在演进，关键标识符若有出入请以仓库最新版本为准。
 

@@ -8,7 +8,7 @@ chapter: 3
 tags: ["Transformer", "Attention", "LLM", "模型架构"]
 ---
 
-Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子，分布式层切分它的参数，推理层加速它的生成。本文从 AI Infra 工程师的视角出发，带你理解这个"后续所有优化的对象"到底长什么样，为什么长这样，以及每个模块将在后续的哪些优化中被反复提及。
+Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子（矩阵乘、Softmax 这类基本运算），分布式层切分它的参数，推理层加速它的生成。本文从 AI Infra 工程师的视角出发，带你理解这个"后续所有优化的对象"到底长什么样，为什么长这样，以及每个模块将在后续的哪些优化中被反复提及。
 
 <!-- more -->
 
@@ -38,15 +38,15 @@ Transformer 是大模型时代的"通用底座"——CUDA 层优化它的算子�
 
 | AI Infra 层级 | 核心工作 | 对应的 Transformer 模块 |
 |--------------|---------|----------------------|
-| CUDA 算子优化 | FlashAttention、高效 GEMM kernel | Self-Attention 中的 $QK^T$/PV 矩阵乘法 |
+| CUDA 算子优化 | FlashAttention（分块计算、减少显存读写的注意力实现）、高效 GEMM（通用矩阵乘法）kernel | Self-Attention 中的 $QK^T$/PV 矩阵乘法 |
 | CUDA 算子优化 | Fused Softmax、Online Softmax | Attention 中的 softmax 计算 |
 | CUDA 算子优化 | LayerNorm kernel 融合 | 每个 Block 中的归一化层 |
 | 分布式训练 | 张量并行（Tensor Parallelism） | Attention 的多头切分、FFN 的矩阵切分 |
 | 分布式训练 | 流水线并行（Pipeline Parallelism） | 模型的多层 Decoder Block 堆叠结构 |
-| 分布式训练 | ZeRO 显存优化 | 所有参数矩阵的存储与通信 |
-| 推理部署 | KV Cache 管理 | Self-Attention 中的 K、V 矩阵 |
-| 推理部署 | PagedAttention | KV Cache 的显存碎片问题 |
-| 推理部署 | 量化（INT4/INT8/FP8） | 所有权重矩阵和 KV Cache |
+| 分布式训练 | ZeRO（把优化器状态、梯度、参数分摊到各卡的显存优化技术）显存优化 | 所有参数矩阵的存储与通信 |
+| 推理部署 | KV Cache（推理时缓存历史 token 的 K/V，避免重算）管理 | Self-Attention 中的 K、V 矩阵 |
+| 推理部署 | PagedAttention（像内存分页那样分块管理 KV Cache） | KV Cache 的显存碎片问题 |
+| 推理部署 | 量化（用更少比特存权重省显存省带宽，如 INT4/INT8/FP8） | 所有权重矩阵和 KV Cache |
 
 一句话总结：**不懂 Transformer，就不知道自己在优化什么。** 后续学习中遇到的每一个优化技术，都能在本文中找到它所作用的具体模块。
 
@@ -96,8 +96,8 @@ GPT 系列的成功证明了一个关键洞察：**只用 Decoder 就够了**。
 
 | 架构 | 代表模型 | 注意力方式 | 典型应用 |
 |------|---------|-----------|---------|
-| Encoder-only | BERT、RoBERTa | 双向注意力（每个 token 看所有 token） | 文本分类、NER、信息抽取 |
-| Encoder-Decoder | T5、BART、原始 Transformer | Encoder 双向 + Decoder 因果 + Cross-Attention | 翻译、摘要、Seq2Seq 任务 |
+| Encoder-only | BERT、RoBERTa | 双向注意力（每个 token 看所有 token） | 文本分类、NER（命名实体识别）、信息抽取 |
+| Encoder-Decoder | T5、BART、原始 Transformer | Encoder 双向 + Decoder 因果 + Cross-Attention | 翻译、摘要、Seq2Seq（序列到序列，输入一段文本输出另一段）任务 |
 | Decoder-only | GPT、LLaMA、Mistral、Qwen | 因果注意力（每个 token 只看前面的 token） | 文本生成、对话、代码生成 |
 
 Decoder-only 之所以成为大模型的主流选择，核心原因有两个：
@@ -223,7 +223,7 @@ $W_O$ 将多头拼接后的结果映射回模型的隐藏维度（下一节详�
 
 这意味着什么？当序列长度 $N$ 从 2K 增加到 128K 时，计算量和注意力矩阵的显存占用增长了 $(128K/2K)^2 =$ **4096 倍**。这就是为什么长上下文支持如此困难。
 
-> AI Infra 关联：这个 $O(N^2)$ 的显存瓶颈直接催生了 **FlashAttention**。标准实现需要把完整的 $N \times N$ 注意力矩阵写入 HBM（GPU 的高带宽显存），而 FlashAttention 通过 tiling（分块计算）+ online softmax，每次只在片上 SRAM 中计算一小块注意力 tile，用完即丢弃，完整的 $N \times N$ 矩阵从不写回 HBM。这样额外显存从 $O(N^2)$ 降到 $O(N)$，HBM 访问量从 $\Theta(N^2)$ 降到 $\Theta(N^2 d^2 / M)$（ $M$ 为 SRAM 大小， $d^2$ 远小于 $M$）——仍随 $N^2$ 增长，但常数大幅减小。计算量没变，但显存访问量大幅减少——这正是"Memory-aware"优化的核心思想。
+> AI Infra 关联：这个 $O(N^2)$ 的显存瓶颈直接催生了 **FlashAttention**。标准实现需要把完整的 $N \times N$ 注意力矩阵写入 HBM（GPU 的高带宽显存），而 FlashAttention 通过 tiling（分块计算）+ online softmax，每次只在片上 SRAM（GPU 片上超快的小容量缓存）中计算一小块注意力 tile，用完即丢弃，完整的 $N \times N$ 矩阵从不写回 HBM。这样额外显存从 $O(N^2)$ 降到 $O(N)$，HBM 访问量从 $\Theta(N^2)$ 降到 $\Theta(N^2 d^2 / M)$（ $M$ 为 SRAM 大小， $d^2$ 远小于 $M$）——仍随 $N^2$ 增长，但常数大幅减小。计算量没变，但显存访问量大幅减少——这正是"Memory-aware"优化的核心思想。
 
 ### 3.4 Multi-Head Attention：为什么要多头
 
@@ -536,7 +536,7 @@ $$
 | 最终效果 | 理论上略好（如果能训稳的话） | 略低但差距不大 |
 | 工程友好度 | 需要更多调参经验 | "开箱即用"，适合大规模训练 |
 
-实际工程中，当模型规模达到数十亿参数以上时，训练稳定性远比理论上 0.x% 的效果差异重要——训练一次的成本可能是数百万美元，任何导致 loss spike 或 diverge 的风险都不可接受。这就是 Pre-Norm 成为默认选择的原因。
+实际工程中，当模型规模达到数十亿参数以上时，训练稳定性远比理论上 0.x% 的效果差异重要——训练一次的成本可能是数百万美元，任何导致 loss spike（损失突然飙升）或 diverge（训练发散）的风险都不可接受。这就是 Pre-Norm 成为默认选择的原因。
 
 > AI Infra 关联：LayerNorm 虽然计算量不大，但它是一个"读写密集"的操作——需要对整个特征向量做两遍扫描（第一遍算均值和方差，第二遍归一化），频繁访问 HBM。在 CUDA 优化中，LayerNorm 通常会与前后的算子融合（比如 Residual Add + LayerNorm 融合为一个 kernel），减少 HBM 读写次数。此外，一些大模型使用 **RMSNorm**（去掉了减均值的步骤，只做方差归一化）来进一步简化计算。
 
@@ -765,7 +765,7 @@ KV Cache 将 QKV 投影的总计算量从 $O(N^2 \cdot d^2)$ 降到了 $O(N \cdo
 | 残差连接 | 逐元素加法 | 与 LayerNorm 融合、梯度流分析 |
 | 位置编码 (RoPE) | 旋转 Q/K 向量 | 融合到 Attention kernel、长上下文扩展 |
 | KV Cache | 缓存历史 K、V | PagedAttention、KV 量化、Prefix Cache |
-| 自回归生成 | Prefill + Decode | Prefill/Decode 解耦、Speculative Decoding |
+| 自回归生成 | Prefill + Decode | Prefill/Decode 解耦、Speculative Decoding（小模型先猜、大模型再验证的加速解码） |
 
 学习 Transformer 架构不是目的，而是起点。理解了"优化对象长什么样"之后，你会发现后续的每一项 AI Infra 技术都不再是空中楼阁——FlashAttention 在优化 3.3 节的 $O(N^2)$ 显存问题，张量并行在切分 3.4 节的多头结构和 4.2 节的 FFN 矩阵，KV Cache 管理在解决 8.3 节的显存开销问题。
 

@@ -12,13 +12,13 @@ tags: ["推理优化"]
 
 ## 基础知识
 
-1. Transformer 相比 RNN 的核心优势是什么？Transformer 是否也存在 Scaling Law？
-2. KV-Cache 是在训练阶段还是推理阶段使用的？为什么训练阶段不使用 KV-Cache？
-3. Flash Attention 的核心思想是什么？它如何优化注意力计算？
+1. Transformer 相比 RNN（循环神经网络，按顺序逐个处理 token 的老架构）的核心优势是什么？Transformer 是否也存在 Scaling Law（模型、数据、算力越大效果越好的规律）？
+2. KV-Cache（推理时缓存历史 Key/Value，免得每步重算）是在训练阶段还是推理阶段使用的？为什么训练阶段不使用 KV-Cache？
+3. Flash Attention（分块计算注意力、减少显存读写的加速方法）的核心思想是什么？它如何优化注意力计算？
 4. 除 Flash Attention 和 KV-Cache 外，还了解哪些注意力机制的优化方法？
 5. 是否了解生成式推荐？其基本思路是什么？
-6. SID 的训练流程是怎样的？
-7. Tiger 为何没有采用 Decoder-Only 的架构形式？
+6. SID（语义 ID，把物品转成的离散编号）的训练流程是怎样的？
+7. Tiger 为何没有采用 Decoder-Only（只用解码器、逐 token 预测下一个的 GPT 式架构）的架构形式？
 
 ## 项目经历
 

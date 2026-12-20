@@ -8,7 +8,7 @@ chapter: 6
 tags: ["集群通信", "AllReduce", "NCCL", "Ring算法", "分布式训练"]
 ---
 
-单卡再强也有天花板，大模型训练和推理不可避免地需要多卡甚至多机协作。此时，GPU 之间"怎么说话、说话多快"就成了决定整体效率的关键因素。本文从单机内的 NVLink 讲到跨机的 InfiniBand，再到集合通信原语、Ring/Tree AllReduce 算法、通信计算 Overlap 和 NCCL 通信库，系统梳理 AI 集群通信的完整知识链路。
+单卡再强也有天花板，大模型训练和推理不可避免地需要多卡甚至多机协作。此时，GPU 之间"怎么说话、说话多快"就成了决定整体效率的关键因素。本文从单机内的 NVLink 讲到跨机的 InfiniBand，再到集合通信原语、Ring/Tree AllReduce 算法、通信计算 Overlap（让数据搬运和 GPU 计算同时进行，把通信时间藏起来）和 NCCL 通信库，系统梳理 AI 集群通信的完整知识链路。
 
 <!-- more -->
 
@@ -41,7 +41,7 @@ PCIe 是 GPU 与 CPU、以及 GPU 之间最基本的互联通道。可以把它�
 | PCIe 4.0 | 32 GB/s | 64 GB/s |
 | PCIe 5.0 | 64 GB/s | 128 GB/s |
 
-对于大模型张量并行来说，每一层前向和反向传播都要做 AllReduce 通信。即便是最新的 PCIe 5.0，128 GB/s 的双向带宽也远远不够——好比上下班高峰时所有车都挤在同一条路上，堵成一锅粥。
+对于大模型张量并行（把一层矩阵乘法切开、分到多张卡上算）来说，每一层前向和反向传播都要做 AllReduce 通信。即便是最新的 PCIe 5.0，128 GB/s 的双向带宽也远远不够——好比上下班高峰时所有车都挤在同一条路上，堵成一锅粥。
 
 ### 1.2 NVLink：GPU 之间的专属高速公路
 
@@ -65,7 +65,7 @@ NVLink 是 NVIDIA 专为 GPU 间通信设计的高速互联协议。它绕过了
 
 一台 8 卡 GPU 服务器中，如果每两张卡之间都用 NVLink 直连，布线复杂度会爆炸。NVSwitch 是解决这个问题的交换芯片——它相当于一个高速公路立交枢纽，所有 GPU 通过它实现互联，任意两张卡之间都能跑满带宽，不需要逐一拉线。
 
-NVSwitch 的核心价值在于**消除拓扑瓶颈**：无论哪两张卡之间通信，带宽都是满速的。这对张量并行至关重要——TP 在每一层都需要做 AllReduce，如果某些卡对之间的带宽比其他低，整体性能就会被最慢的链路拖累。
+NVSwitch 的核心价值在于**消除拓扑瓶颈**：无论哪两张卡之间通信，带宽都是满速的。这对张量并行至关重要——TP（张量并行的缩写）在每一层都需要做 AllReduce，如果某些卡对之间的带宽比其他低，整体性能就会被最慢的链路拖累。
 
 ### 1.4 查看实际拓扑
 
@@ -90,10 +90,10 @@ GPU2    NV18  NV18   X    NV18  NV18  NV18  NV18  NV18
 常见标记含义：
 - `NV18`：通过 18 条 NVLink 连接（NVLink 4.0 满配）
 - `PHB`：通过 PCIe Host Bridge 连接
-- `SYS`：跨 NUMA 节点，需经过系统总线
+- `SYS`：跨 NUMA 节点（CPU 分组、各组访问自己的本地内存更快），需经过系统总线
 - `NODE`：同一 NUMA 节点内，通过 PCIe 连接
 
-在规划并行策略时，应该把 TP 组内的 GPU 放在 NVLink 互联的卡上，把通信量较小的 PP 或 DP 分配给跨 PCIe 或跨机的链路。
+在规划并行策略时，应该把 TP 组内的 GPU 放在 NVLink 互联的卡上，把通信量较小的 PP（流水线并行，按层切到不同机器）或 DP（数据并行，每张卡算不同数据）分配给跨 PCIe 或跨机的链路。
 
 ---
 
@@ -139,7 +139,7 @@ InfiniBand（简称 IB）是当前大规模 AI 训练集群中最主流的高性
 InfiniBand 的关键特点：
 - 原生 RDMA 支持，协议栈效率极高
 - 拥塞控制由硬件完成，大规模集合通信场景表现稳定
-- 需要专用交换机和网卡（HCA），成本较高
+- 需要专用交换机和网卡（HCA，支持 RDMA 的专用网卡），成本较高
 - NVIDIA（收购 Mellanox 后）是主要供应商，与 GPU 生态深度绑定
 
 ### 2.4 RoCE：以太网上的 RDMA
@@ -157,7 +157,7 @@ RoCE（RDMA over Converged Ethernet）让标准以太网硬件也能支持 RDMA�
 |------|-----------|---------|
 | 延迟 | \~1 μs | \~2-5 μs |
 | 带宽 | 400-800 Gb/s | 100-400 Gb/s |
-| 拥塞控制 | 硬件原生实现 | 依赖 ECN/PFC 软件配置 |
+| 拥塞控制 | 硬件原生实现 | 依赖 ECN/PFC（以太网上的拥塞通知与流控机制）软件配置 |
 | 成本 | 高（专用设备） | 中（复用以太网基础设施） |
 | 大规模稳定性 | 成熟 | 需要仔细调优 |
 | 适用用户 | 大型 AI Lab、万卡集群 | 云厂商、中小规模集群 |
@@ -190,7 +190,7 @@ else:
     print(f"rank 1 received: {tensor}")  # 输出 tensor([1., 2., 3.], device='cuda:...')
 ```
 
-点对点通信足够灵活，流水线并行（PP）中 micro-batch 激活值的跨机传递就依赖它。但当需要"多方同时协作"时，手动逐一调用 Send/Recv 既繁琐又低效——这时候就需要集合通信原语了。
+点对点通信足够灵活，流水线并行（PP）中 micro-batch（把一个大 batch 切成的小份）激活值的跨机传递就依赖它。但当需要"多方同时协作"时，手动逐一调用 Send/Recv 既繁琐又低效——这时候就需要集合通信原语了。
 
 ---
 
@@ -248,7 +248,7 @@ GPU2: [C]     GPU2: [A,B,C,D]
 GPU3: [D]     GPU3: [A,B,C,D]
 ```
 
-核心用途：ZeRO-3 在前向传播前用 AllGather 收集完整的模型参数。
+核心用途：ZeRO-3（把参数、梯度、优化器状态都切分到各卡的显存优化技术）在前向传播前用 AllGather 收集完整的模型参数。
 
 **ReduceScatter（归约-分发）**：每个人拿到其中一个分片的聚合结果
 
@@ -266,11 +266,11 @@ GPU3: [1,2,3,4]    GPU3: [16]   (第 3 片归约结果)
 
 ### 4.2 通信量对比一览
 
-| 🔧 原语 | 📤 每 rank 发送量 | 📥 每 rank 接收量 | 典型用途 |
+| 🔧 原语 | 📤 每 rank（参与通信的每个进程）发送量 | 📥 每 rank 接收量 | 典型用途 |
 |--------|----------------|----------------|---------|
 | Broadcast | $M$（root）/ 0 | 0（root）/ $M$ | 参数初始化广播 |
 | Reduce | 0（root）/ $M$ | $M$（root）/ 0 | Loss 汇总 |
-| AllReduce | $\approx 2M$ | $\approx 2M$ | DDP 梯度同步 |
+| AllReduce | $\approx 2M$ | $\approx 2M$ | DDP（多进程数据并行）梯度同步 |
 | AllGather | $(N-1)M/N$ | $(N-1)M/N$ | ZeRO-3 参数收集 |
 | ReduceScatter | $(N-1)M/N$ | $(N-1)M/N$ | ZeRO 梯度分片 |
 
@@ -407,7 +407,7 @@ NCCL 的核心能力：
 - **自动拓扑感知**：检测 NVLink、PCIe、IB 的连接关系，选择最优通信路径
 - **全套集合通信**：AllReduce、AllGather、ReduceScatter、Broadcast、Reduce 等
 - **单机多卡和多机多卡**：透明支持，上层代码无需区分
-- **通信-计算重叠**：支持与 CUDA Stream 配合，在通信的同时执行计算，隐藏通信延迟
+- **通信-计算重叠**：支持与 CUDA Stream（GPU 上的异步任务队列）配合，在通信的同时执行计算，隐藏通信延迟
 
 ### 8.2 传输后端选择
 
@@ -487,7 +487,7 @@ dist.reduce_scatter(output, input_chunks, op=dist.ReduceOp.SUM)
 |------|------|------|
 | `NCCL_SOCKET_IFNAME` | 指定 TCP/IP 网络接口 | `eth0` / `^lo`（排除回环） |
 | `NCCL_IB_HCA` | 指定 InfiniBand HCA 设备 | `mlx5_0` |
-| `NCCL_NET_GDR_LEVEL` | GPUDirect RDMA 拓扑级别 | `0`（禁用）~ `5` |
+| `NCCL_NET_GDR_LEVEL` | GPUDirect RDMA（网卡直接读写 GPU 显存）拓扑级别 | `0`（禁用）~ `5` |
 | `NCCL_P2P_DISABLE` | 禁用 P2P（NVLink/PCIe） | `1` |
 | `NCCL_SHM_DISABLE` | 禁用共享内存传输 | `1` |
 | `NCCL_BUFFSIZE` | 通信缓冲区大小（默认 4MB） | `16777216`（16MB） |
@@ -541,7 +541,7 @@ mpirun -np 16 --hostfile hosts \
 - **algbw**（算法带宽）= 数据量 / 时间，反映应用层看到的吞吐
 - **busbw**（总线带宽）= algbw $\times \frac{2(N-1)}{N}$，修正了算法传输倍数，反映硬件链路的实际利用率
 
-💡 **提示**：对照硬件理论带宽时应看 `busbw`，而非 `algbw`。**经验参考值**（8x H100 SXM 单机 AllReduce）：busbw 应与 NVLink 4.0 的**单向** 450 GB/s 对照（而非双向 900 GB/s），实测通常在 \~360–480 GB/s 量级（开启 NVLS 时可略高于 450 GB/s）。如果实测远低于此值，说明 NVLink 拓扑或 NCCL 配置存在问题。
+💡 **提示**：对照硬件理论带宽时应看 `busbw`，而非 `algbw`。**经验参考值**（8x H100 SXM 单机 AllReduce）：busbw 应与 NVLink 4.0 的**单向** 450 GB/s 对照（而非双向 900 GB/s），实测通常在 \~360–480 GB/s 量级（开启 NVLS（NVLink 网络内硬件归约加速）时可略高于 450 GB/s）。如果实测远低于此值，说明 NVLink 拓扑或 NCCL 配置存在问题。
 
 ---
 
@@ -558,7 +558,7 @@ mpirun -np 16 --hostfile hosts \
 一层反向: 梯度 → AllReduce → ... → AllReduce → ...
 ```
 
-每个 Transformer 层包含 Attention 和 MLP 两个子模块，各自前向、反向各 1 次，合计 4 次 AllReduce。一个 80 层的大模型意味着 320 次 AllReduce。
+每个 Transformer 层包含 Attention 和 MLP（多层感知机，即前馈网络）两个子模块，各自前向、反向各 1 次，合计 4 次 AllReduce。一个 80 层的大模型意味着 320 次 AllReduce。
 
 做一个简单的时间估算：假设每次 AllReduce 搬运 1GB 数据（统一按单向带宽计算）：
 - 走 NVLink 4.0（单向 450 GB/s）：每次约 2.2 ms，320 次共 \~0.71 秒
@@ -598,7 +598,7 @@ $$
 | 不同卡速度不一致 | NVLink 拓扑不对称 | `nvidia-smi topo -m` 检查 |
 | 多机扩展效率差 | IB 网络配置问题 | `NCCL_DEBUG=INFO` 查看传输路径 |
 | 通信带宽远低于理论值 | 算法选择不优或缓冲区过小 | `NCCL_ALGO` 强制切换算法测试 |
-| 显存 OOM | KV Cache / 激活 / 优化器状态超限 | 逐项计算显存占用 |
+| 显存 OOM（显存不够用） | KV Cache / 激活 / 优化器状态超限 | 逐项计算显存占用 |
 
 ---
 

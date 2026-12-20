@@ -27,7 +27,7 @@ tags: ["GPU", "NVIDIA", "Tensor Core", "架构演进", "AI硬件"]
 
 ## 1. 为什么要了解 GPU 架构演进
 
-做 AI Infra 工程，经常会碰到这样的问题：训练跑不动该升级什么卡？推理延迟高是卡在哪里？FP8 和 BF16 到底选哪个？这些问题的答案往往藏在 GPU 架构本身的设计决策里。
+做 AI Infra 工程，经常会碰到这样的问题：训练跑不动该升级什么卡？推理延迟高是卡在哪里？FP8（8 位低精度数字格式）和 BF16（16 位、数值范围接近 FP32 的格式）到底选哪个？这些问题的答案往往藏在 GPU 架构本身的设计决策里。
 
 理解 NVIDIA GPU 的代际演进，本质上是在理解**AI 硬件和 AI 算法的协同进化**——每一代架构都在回应上一代暴露出来的瓶颈，每一个新特性都有其针对的工作负载场景。掌握这些演进脉络，才能在硬件选型、性能调优、系统架构设计中做出合理的判断。
 
@@ -63,7 +63,7 @@ graph LR
 
 Volta 最重要的贡献是引入了 **Tensor Core**——一种专门为矩阵乘累加运算（Matrix Multiply-Accumulate, MMA）设计的硬件单元。
 
-传统 CUDA Core 每个时钟周期处理一次标量的乘加运算（FMA），而一个 Tensor Core 在每个时钟周期内可以完成一个 $4 \times 4 \times 4$ 的混合精度矩阵乘累加：
+传统 CUDA Core 每个时钟周期处理一次标量的乘加运算（FMA，乘加一体，一步算一次乘法和加法），而一个 Tensor Core 在每个时钟周期内可以完成一个 $4 \times 4 \times 4$ 的混合精度矩阵乘累加：
 
 $$
 D = A \times B + C
@@ -76,7 +76,7 @@ $$
 | 参数 | 规格 |
 |------|------|
 | Tensor Core 数量 | 640 个 |
-| FP16 Tensor 算力 | 125 TFLOPS |
+| FP16 Tensor 算力 | 125 TFLOPS（每秒万亿次浮点运算） |
 | FP32 CUDA 算力 | 15.7 TFLOPS |
 | 显存 | 16 GB / 32 GB HBM2 |
 | 显存带宽 | 900 GB/s |
@@ -86,7 +86,7 @@ $$
 
 ### 3.4 实践意义
 
-Volta 开启了一个重要的编程范式转变：要想充分利用 Tensor Core，你的矩阵维度需要是 8 的倍数（后续架构进一步放宽），数据类型需要使用混合精度（FP16 计算 + FP32 累加）。这也是 NVIDIA 混合精度训练（AMP）的硬件基础。
+Volta 开启了一个重要的编程范式转变：要想充分利用 Tensor Core，你的矩阵维度需要是 8 的倍数（后续架构进一步放宽），数据类型需要使用混合精度（FP16 计算 + FP32 累加）。这也是 NVIDIA 混合精度训练（AMP，Automatic Mixed Precision，自动混用低精度和高精度）的硬件基础。
 
 ```python
 # 目的：演示 PyTorch 混合精度训练（AMP，Automatic Mixed Precision，自动混合精度）的标准流程，利用 Volta/Ampere Tensor Core 的 FP16 算力加速训练
@@ -116,7 +116,7 @@ Volta 主要面向训练场景。但到了模型部署阶段，推理对延迟�
 
 - **INT8 / INT4 Tensor Core 支持**：第二代 Tensor Core 新增了整数精度运算能力，推理吞吐量相比 FP16 可再翻倍
 - **RT Core**：光线追踪加速单元（主要面向图形渲染，AI Infra 领域较少涉及）
-- **更高效的推理定位**：T4 卡的 TDP 仅 70W，适合部署在推理服务器中
+- **更高效的推理定位**：T4 卡的 TDP（功耗上限）仅 70W，适合部署在推理服务器中
 
 ### 4.3 T4 关键规格
 
@@ -133,7 +133,7 @@ Volta 主要面向训练场景。但到了模型部署阶段，推理对延迟�
 
 ### 4.4 实践意义
 
-Turing 架构推动了 **模型量化（Quantization）** 在工业界的普及。TensorRT 的 INT8 量化 pipeline 正是以 Turing 架构为目标设计的：
+Turing 架构推动了 **模型量化（Quantization）** 在工业界的普及。TensorRT（NVIDIA 的推理加速引擎）的 INT8 量化 pipeline 正是以 Turing 架构为目标设计的：
 
 ```bash
 # 目的：把训练/导出的模型走一遍 TensorRT（NVIDIA 的推理加速引擎，把模型编译优化后再跑）INT8 量化推理的典型构建流程（Turing 及之后架构的整数 Tensor Core 加速）
@@ -160,7 +160,7 @@ trtexec --onnx=model.onnx --int8 --calib=calibration_cache.bin --saveEngine=mode
 
 #### TF32 —— "不用改代码的加速"
 
-Ampere 引入了 **TF32（TensorFloat-32）** 精度格式。TF32 使用 FP32 的 8 位指数位（保持相同的数值范围）加上 FP16 的 10 位尾数位，在不修改任何代码的情况下，对 FP32 运算自动提速：
+Ampere 引入了 **TF32（TensorFloat-32）** 精度格式。TF32 使用 FP32 的 8 位指数位（决定数值范围大小）加上 FP16 的 10 位尾数位（尾数，决定小数精度的那部分位数），在不修改任何代码的情况下，对 FP32 运算自动提速：
 
 | 格式 | 符号位 | 指数位 | 尾数位 | 总位宽 |
 |------|--------|--------|--------|--------|
@@ -233,7 +233,7 @@ with torch.autocast(device_type="cuda", dtype=torch.bfloat16):  # 上下文内�
 大语言模型（LLM）时代到来后，模型训练面临双重压力：
 
 1. **算力饥渴**：百亿、千亿参数模型训练需要成百上千块 GPU 并行
-2. **通信瓶颈**：多卡并行训练中，GPU 之间的数据同步（All-Reduce、All-to-All）成为重要瓶颈
+2. **通信瓶颈**：多卡并行训练中，GPU 之间的数据同步（All-Reduce（各卡数据求和后每张卡都拿到结果）、All-to-All（每张卡把数据按目的地分别发给其他卡））成为重要瓶颈
 
 Hopper 架构几乎每个重要特性都在回应这两个挑战。
 
@@ -280,7 +280,7 @@ with te.fp8_autocast(enabled=True):
 
 #### 其他重要特性
 
-- **Thread Block Cluster**：CUDA 编程模型新增一层层次结构，允许多个 Thread Block 协作，更好地利用 SM 间的共享存储
+- **Thread Block Cluster**：CUDA 编程模型新增一层层次结构，允许多个 Thread Block（线程块，一组一起干活的线程）协作，更好地利用 SM 间的共享存储
 - **TMA（Tensor Memory Accelerator）**：硬件异步内存拷贝单元，将数据搬运从计算流水线中解耦出来，减少 SM 空闲等待
 
 ### 6.3 H100 关键规格
@@ -319,7 +319,7 @@ nvidia-smi nvlink -s
 
 ### 7.1 解决的问题
 
-进入万亿参数模型时代，单块 GPU 的算力增长已经跟不上模型膨胀的速度。Blackwell 的设计哲学是：与其一味堆晶体管提升单 die 性能，不如在芯片互联层面做革命性突破。
+进入万亿参数模型时代，单块 GPU 的算力增长已经跟不上模型膨胀的速度。Blackwell 的设计哲学是：与其一味堆晶体管提升单 die（一块独立的芯片裸片）性能，不如在芯片互联层面做革命性突破。
 
 ### 7.2 关键创新
 
@@ -344,7 +344,7 @@ FP8 Dense 算力达到 4,500 TFLOPS，约为 H100（1,979 TFLOPS）的 2.3 倍�
 
 - **HBM3e 显存**：单卡最高 192 GB，显存带宽 8 TB/s
 - **第二代 Transformer Engine**：更智能的 FP8/FP4 动态精度调度
-- **机密计算（Confidential Computing）**：硬件级 GPU TEE，保护训练数据隐私
+- **机密计算（Confidential Computing）**：硬件级 GPU TEE（可信执行环境，硬件隔离出的安全区域），保护训练数据隐私
 
 ### 7.3 B200 / GB200 关键规格
 

@@ -1,8 +1,8 @@
 # PyTorch 框架快速入门
 
-PyTorch 是当前大模型训练与推理的事实标准框架。本文面向 AI Infra 工程师，讲清楚六件事：数据怎么表示、梯度怎么来、模型怎么组织、训练怎么跑、怎么用低精度提速、怎么用 profiler 找到瓶颈。
+PyTorch 是当前大模型训练与推理的事实标准框架。本文面向 AI Infra 工程师，讲清楚六件事：数据怎么表示、梯度怎么来、模型怎么组织、训练怎么跑、怎么用低精度提速、怎么用 profiler（记录程序各部分耗时的性能分析工具）找到瓶颈。
 
-**全文主线**：Tensor 装数据 → autograd 算梯度 → Module 管参数 → 循环反复更新 → 低精度提速 → profiler 定位瓶颈。这条线走通了，再去看 DeepSpeed、Megatron 的源码，只是在每一步上多了多卡和通信。
+**全文主线**：Tensor 装数据 → autograd（自动求导引擎，自动帮你算梯度）算梯度 → Module 管参数 → 循环反复更新 → 低精度提速 → profiler 定位瓶颈。这条线走通了，再去看 DeepSpeed、Megatron 的源码，只是在每一步上多了多卡和通信。
 
 | 章节 | 解决的问题 |
 | :--- | :--- |
@@ -118,7 +118,7 @@ x_cpu = x_gpu.cpu()                          # GPU → CPU
 x_gpu = torch.randn(3, 4, device='cuda')
 ```
 
-`.to('cuda')` 是一次真实的跨设备拷贝，走 PCIe：PCIe 3.0 x16 单向理论约 16 GB/s，4.0 x16 约 32 GB/s，5.0 x16 约 64 GB/s。而卡内 HBM 是 TB/s 量级（A100 80GB 约 2 TB/s，H100 SXM 约 3.35 TB/s），差两个数量级。所以同一个张量来回搬几次，代价可能超过你省下的那点计算。
+`.to('cuda')` 是一次真实的跨设备拷贝，走 PCIe（主板上的通用扩展总线）：PCIe 3.0 x16 单向理论约 16 GB/s，4.0 x16 约 32 GB/s，5.0 x16 约 64 GB/s。而卡内 HBM（显卡上的高带宽显存）是 TB/s 量级（A100 80GB 约 2 TB/s，H100 SXM 约 3.35 TB/s），差两个数量级。所以同一个张量来回搬几次，代价可能超过你省下的那点计算。
 
 实践上统一用 `device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')` 管理——代码只有一处要改，就能整体切回 CPU 调试。
 
@@ -237,7 +237,7 @@ print(x.grad)  # tensor([3.0000, 1.5000])
 还有两个容易混淆的操作：
 
 - **想用同一次前向的结果再反传一次**：第一次反传后，PyTorch 默认会释放许多反传所需的中间数据，以节省内存。确实需要复用同一张图时，可以在第一次反传时传入 `retain_graph=True`；一般训练则是重新做一次前向，建一张新图。`retain_graph()` 不是这里的调用方式，`retain_graph=True` 是 `backward()` 的参数；它和保存中间张量梯度的 `retain_grad()` 不是一回事。
-- **只想验证或推理，不打算求梯度**：用 `with torch.no_grad():` 包住前向计算，避免记录反传所需的信息。它和 `model.eval()` 分工不同：前者关闭梯度记录，后者切换 Dropout、BatchNorm 等层的行为。验证时通常两者一起用。
+- **只想验证或推理，不打算求梯度**：用 `with torch.no_grad():` 包住前向计算，避免记录反传所需的信息。它和 `model.eval()` 分工不同：前者关闭梯度记录，后者切换 Dropout（训练时随机丢掉一部分神经元防过拟合）、BatchNorm（按一批数据把数值拉齐做归一化）等层的行为。验证时通常两者一起用。
 
 ### 2.4 为什么每次更新前要清理梯度？
 
@@ -362,7 +362,7 @@ print(output.shape)                       # torch.Size([32, 10])
 
 - **必须先 `super().__init__()`**。父类构造函数里建了 `_parameters`、`_modules`、`_buffers` 三个字典，子模块和参数的登记全靠它们（类型都是 `dict`，Python 3.7 起字典本身保插入顺序）。不调用的后果是下一步 `self.linear1 = ...` 直接报 `AttributeError: cannot assign module before Module.__init__() call`。
 - **子模块用属性挂**。`nn.Module` 重写了 `__setattr__`，赋值时自动登记进 `_modules`，于是 `.to()`、`.parameters()`、`state_dict()` 才能递归找到它。塞进普通 `list` 不触发登记，要用 `nn.ModuleList`。
-- **用 `model(x)` 而不是 `model.forward(x)`**。`__call__` 会先跑 forward hook——profile、梯度裁剪、量化观测都挂在这上面，直接调 forward 就全绕过了。
+- **用 `model(x)` 而不是 `model.forward(x)`**。`__call__` 会先跑 forward hook（挂在前向调用上自动执行的钩子函数）——profile、梯度裁剪、量化观测都挂在这上面，直接调 forward 就全绕过了。
 
 ### 3.2 参数管理：三个入口，各管一段
 
@@ -422,7 +422,7 @@ dropout = nn.Dropout(p=0.1)
 | `nn.LayerNorm(d)` | 归一化 | 每个子层之后 | 归一化最后一维，与 batch 大小无关 |
 | `nn.Dropout(p)` | 随机置零 | 残差、FFN 内 | 由 `training` 标志控制 |
 
-四个层里，`nn.Linear` 值得多说一句：它是算力主力。`[out, in]` 里的 `in` 就是 GEMM 的 K (相乘相加操作)、`out` 是 N，而 M 是这一层的 token 数（batch × 序列长度）。K 和 N 由模型结构定死，M 随 batch 变——推理时 batch 小，M 很小，就可能出现“矩阵很扁”，算力利用率上不去（访存受限）。做优化时先看这三个维度有没有对齐 Tensor Core 的 tile（fp16 的 mma 指令宽度是 16×8×16，所以 M 对齐 16、N 对齐 8、K 对齐 16 比较理想）。
+四个层里，`nn.Linear` 值得多说一句：它是算力主力。`[out, in]` 里的 `in` 就是 GEMM（通用矩阵乘法）的 K (相乘相加操作)、`out` 是 N，而 M 是这一层的 token 数（batch × 序列长度）。K 和 N 由模型结构定死，M 随 batch 变——推理时 batch 小，M 很小，就可能出现“矩阵很扁”，算力利用率上不去（访存受限）。做优化时先看这三个维度有没有对齐 Tensor Core（专门做矩阵乘法的硬件单元）的 tile（分块，一次处理的一小块矩阵，fp16 的 mma 指令宽度是 16×8×16，所以 M 对齐 16、N 对齐 8、K 对齐 16 比较理想）。
 
 ### 3.4 两层 MLP：参数量可以手算
 
@@ -507,7 +507,7 @@ forward → loss → backward → optimizer.step() → optimizer.zero_grad()
 | `optimizer.step()` | 读 `.grad` 更新参数 | 必须在清零**之前** |
 | `optimizer.zero_grad()` | 清空 `.grad` | 放最后或放循环开头都行 |
 
-这就是第 2.4 节“梯度累加”的直接后果：`step()` 读的是 `.grad`，所以清零只能发生在它之后（或下一个 step 的 backward 之前）。谁要是把 `zero_grad()` 写在 backward 和 step 中间，等于用全零梯度更新——参数一动不动，loss 纹丝不动，而且很难查。这不是猜测：把 SGD 的三步顺序改成 `backward → zero_grad → step` 跑 3 轮，权重变化量精确为 0.0；改回正确顺序，同样的代码权重正常更新。
+这就是第 2.4 节“梯度累加”的直接后果：`step()` 读的是 `.grad`，所以清零只能发生在它之后（或下一个 step 的 backward 之前）。谁要是把 `zero_grad()` 写在 backward 和 step 中间，等于用全零梯度更新——参数一动不动，loss 纹丝不动，而且很难查。这不是猜测：把 SGD（最朴素的随机梯度下降优化器）的三步顺序改成 `backward → zero_grad → step` 跑 3 轮，权重变化量精确为 0.0；改回正确顺序，同样的代码权重正常更新。
 
 另外三个容易漏的点：训练前 `model.train()`（否则 Dropout 不生效），验证前 `model.eval()` + `torch.no_grad()`（否则 BN 用 batch 统计量、显存按 batch 累积），日志别每步 `.item()`（设备搬运成本）。
 
@@ -555,7 +555,7 @@ optimizer.load_state_dict(ckpt['optimizer_state_dict'])  # 恢复优化器状态
 
 为什么必须存优化器：AdamW 的更新依赖一阶、二阶动量的滑动平均。只恢复权重，动量从 0 重新累积，【前几十步的更新幅度会明显偏离原来的轨迹】（Adam 的一阶矩还没收敛，二阶矩又偏小，等效步长被放大）。严格的断点恢复还要补调度器`scheduler.state_dict()` 和随机数状态（`torch.get_rng_state()`），否则数据顺序和 dropout 掩码都对不上。
 
-更进一步，工程上还有个现实问题：checkpoint 的体积等于权重 + 梯度 + 优化器状态，7B 模型按 fp32 算就是 28 + 28 + 56 ≈ 112 GB，单次落盘能把 step 时间拉出一个尖刺。常见做法是【异步落盘】、只让 rank 0 写完再广播，或直接用 `torch.distributed.checkpoint` 分片保存。
+更进一步，工程上还有个现实问题：checkpoint 的体积等于权重 + 梯度 + 优化器状态，7B 模型按 fp32 算就是 28 + 28 + 56 ≈ 112 GB，单次落盘能把 step 时间拉出一个尖刺。常见做法是【异步落盘】、只让 rank 0（分布式里的 0 号进程）写完再广播，或直接用 `torch.distributed.checkpoint` 分片保存。
 
 ### 4.5 完整脚本：MNIST 训练 + 验证 + 存档
 
@@ -792,7 +792,7 @@ for images, labels in train_loader:
 
 ### 5.3 显存观测：`allocated` 与 `reserved` 差在哪
 
-**结论**：`allocated` 是张量真实占用，`reserved` 是缓存池 向 驱动要的总量——**两者差值就是碎片和空闲块**，OOM 时先分清是哪一种。
+**结论**：`allocated` 是张量真实占用，`reserved` 是缓存池 向 驱动要的总量——**两者差值就是碎片和空闲块**，OOM（显存不够用）时先分清是哪一种。
 
 ```python
 # 目的：观测 GPU 显存分配情况（当前/峰值/汇总），并演示重置峰值统计以单独测量某段代码
@@ -881,7 +881,7 @@ print(f"FP32: {fp32_peak:.1f} MB | BF16: {bf16_peak:.1f} MB | 节省: {(1-bf16_p
 
 这一点不理解，profiler 的表基本读不懂。
 
-Python 侧调用一个 CUDA 算子时，并不会等它算完：kernel 被塞进 stream 的队列里，CPU 立刻返回去准备下一个。GPU 从队列里取任务执行，只有遇到同步点（`.item()`、`.cpu()`、`print(tensor)`）才会等。
+Python 侧调用一个 CUDA 算子时，并不会等它算完：kernel（在 GPU 上运行的计算函数）被塞进 stream（GPU 上的异步任务队列）的队列里，CPU 立刻返回去准备下一个。GPU 从队列里取任务执行，只有遇到同步点（`.item()`、`.cpu()`、`print(tensor)`）才会等。
 
 由此得到两个判据：
 
@@ -913,7 +913,7 @@ print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=10))
 
 三个参数各管一件事：`activities` 要同时给 CPU 和 CUDA，只给一个另一侧就是空白；`record_shapes=True` 让表里带上张量形状，能看出算子和尺寸的关系；`profile_memory=True` 附带显存。`record_function` 把一段代码包成具名事件，否则表里只剩零散的 aten kernel，看不出“这段时间在干什么”。
 
-另一个容易踩的前提是 warmup：首次调用要选 cuDNN 算法、扩显存池，这几步的耗时是稳态的几十倍，混进来会把真实的 kernel 淹掉。上面这段只作演示，正式采集时要先空跑几步（写法见 6.6）。
+另一个容易踩的前提是 warmup（先空跑几步，把首次初始化的开销排除掉）：首次调用要选 cuDNN（NVIDIA 的深度学习算子库）算法、扩显存池，这几步的耗时是稳态的几十倍，混进来会把真实的 kernel 淹掉。上面这段只作演示，正式采集时要先空跑几步（写法见 6.6）。
 
 在 CPU-only 的机器上，`sort_by="cuda_time_total"` 照样能跑，只是那几列全是 0——表里一片空白不代表没有瓶颈，可能只是没在 `activities` 里给 `ProfilerActivity.CUDA`。
 
@@ -930,7 +930,7 @@ print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=10))
 
 判读顺序固定三步：先看 CPU 与 GPU 的总时间比例，再看时间轴上的空隙，最后按调用次数找小算子。先看比例是因为它能直接分出“主机瓶颈”还是“设备瓶颈”，后面的分析才有方向。
 
-这里说的**时间轴**不是表格，而是 `export_chrome_trace()` 导出的 trace 文件：浏览器打开 `chrome://tracing` 拖进去，能看到 CPU 一条泳道、GPU 一条泳道，GPU 泳道上的空白一眼就能找到。
+这里说的**时间轴**不是表格，而是 `export_chrome_trace()` 导出的 trace 文件（记录程序运行的详细时间线）：浏览器打开 `chrome://tracing` 拖进去，能看到 CPU 一条泳道、GPU 一条泳道，GPU 泳道上的空白一眼就能找到。
 
 ### 6.4 四类典型瓶颈
 
@@ -940,7 +940,7 @@ print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=10))
 | :--- | :--- | :--- |
 | CPU total ≫ CUDA total | CPU 提交速度跟不上 GPU 消费，队列长期空 | 加 `num_workers`、减少 Python 循环、把逐元素操作合并 |
 | 时间轴上 GPU 行有空白 | 队列排空，GPU 在等下一个 kernel 或等数据 | `prefetch_factor`、`pin_memory`、增大 batch |
-| 大量极短的 CUDA kernel | 每次 launch 有几微秒固定开销，小算子被开销淹没 | `torch.compile`、算子融合、增大 batch |
+| 大量极短的 CUDA kernel | 每次 launch（发起一次 kernel 调用）有几微秒固定开销，小算子被开销淹没 | `torch.compile`、算子融合、增大 batch |
 | 出现 `memcpy` 或同步调用 | 有 H2D 拷贝，或强制同步点 | 一次性 `.to(device)`，日志每 N 步记一次 |
 
 ### 6.5 隐式同步：最容易被忽视的一类
@@ -1025,7 +1025,7 @@ prof.export_chrome_trace("trace.json")   # 可在 chrome://tracing 中可视化
 | GPU 训练 | 硬件加速 | 混合精度、显存管理 |
 | 性能分析 | 瓶颈定位 | profiler 使用、瓶颈识别 |
 
-这套东西是读 DeepSpeed、Megatron 源码的前提。那些框架做的事，本质上是把本文的每一步替换成多卡版本：DataLoader 换成分布式采样器，`optimizer.step()` 前后插入梯度 all-reduce，`.to('cuda')` 换成按 rank 绑定设备，checkpoint 换成分片存储。**单卡循环的形状不变**——这是理解分布式代码最省力的切入点。
+这套东西是读 DeepSpeed、Megatron 源码的前提。那些框架做的事，本质上是把本文的每一步替换成多卡版本：DataLoader 换成分布式采样器，`optimizer.step()` 前后插入梯度 all-reduce（把所有卡的梯度加起来再分给每张卡），`.to('cuda')` 换成按 rank 绑定设备，checkpoint 换成分片存储。**单卡循环的形状不变**——这是理解分布式代码最省力的切入点。
 
 ---
 

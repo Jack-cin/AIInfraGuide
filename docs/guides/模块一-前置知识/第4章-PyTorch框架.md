@@ -9,12 +9,12 @@ tags: ["PyTorch", "autograd", "训练流程", "性能分析"]
 
 ## 本章简介
 
-PyTorch 是 AI Infra 领域最主流的训练框架，也是后续分布式训练和推理优化的基础载体。本章目标是让你熟练掌握 PyTorch 的核心机制，能够独立完成模型开发和调试。
+PyTorch 是 AI Infra（支撑大模型训练与推理的底层工程，如分布式训练、性能优化）领域最主流的训练框架，也是后续分布式训练和推理优化的基础载体。本章目标是让你熟练掌握 PyTorch 的核心机制，能够独立完成模型开发和调试。
 
-**Tensor 与自动微分**部分涵盖 Tensor 操作、CPU/GPU 设备管理、autograd 计算图机制以及梯度累积与清零。
+**Tensor（多维数组，框架里存数据的基本容器）与自动微分**部分涵盖 Tensor 操作、CPU/GPU 设备管理、autograd 计算图机制（自动记录运算、照着反推梯度的机制）以及梯度累积与清零。
 
-**Module 与训练流程**部分走通完整训练循环：DataLoader → forward → loss → backward → optimizer.step，包括学习率调度和 Checkpoint 保存/加载。
+**Module 与训练流程**部分走通完整训练循环：DataLoader → forward → loss → backward → optimizer.step，包括学习率调度和 Checkpoint（训练中途保存的模型存档，可据此续训）保存/加载。
 
-**调试与性能分析**部分掌握 `torch.cuda.memory_summary()` 查看显存、`torch.profiler` 性能分析，以及常见错误排查（shape/device mismatch、OOM）。
+**调试与性能分析**部分掌握 `torch.cuda.memory_summary()` 查看显存、`torch.profiler` 性能分析，以及常见错误排查（shape/device mismatch、OOM（显存不够、申请失败报错））。
 
 **动手实验**：用 PyTorch 从零实现 GPT-2 级别小模型，在单卡上完成数据加载、训练、评估、保存的完整流程。

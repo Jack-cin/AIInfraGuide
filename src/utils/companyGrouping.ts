@@ -1,4 +1,4 @@
-// 目的：面试经验分组工具——把 interview 文章按「梯队 tier → 公司 company」两级聚合，
+// 目的：面试经验分组工具——把 interview 文章按「梯队（按公司档次分的 T0–T5 组） tier → 公司 company」两级聚合，
 //       并提供扁平化阅读顺序，供面经列表页按梯队分区展示。
 // 预期结果：groupByCompany 返回按 T0→…→综合 排序的 TierGroup 数组，每组内公司按文章数降序；
 //           flattenCompanyOrder 返回按 order 字段升序的线性列表。
@@ -42,7 +42,7 @@ const TIER_ORDER = ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', '综合'];
  */
 // 输入：interview 条目数组（任意顺序）；输出：两级分组结果，内部文章保持 order 升序。
 export function groupByCompany(items: Interview[]): TierGroup[] {
-  // 先按 frontmatter.order 升序排序（复制数组，不改入参），决定组内文章顺序。
+  // 先按 frontmatter.order 升序排序（frontmatter 是文章头部记录梯队、公司、顺序等信息的元数据区；复制数组，不改入参），决定组内文章顺序。
   const sorted = [...items].sort((a, b) => a.data.order - b.data.order);
 
   // tier → company → articles

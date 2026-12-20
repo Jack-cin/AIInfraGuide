@@ -340,16 +340,16 @@ if torch.cuda.is_available():
     print(f"显存: {gpu.total_memory / 1024**3:.1f} GB")
 
 # CPU vs GPU 矩阵乘法性能对比
-# 4096×4096 的 FP32 矩阵约 64 MB，一次乘法计算量 2N³ ≈ 1.37e11 FLOPs，足以摊薄启动与拷贝开销
+# 4096×4096 的 FP32 矩阵约 64 MB，一次乘法计算量 2N³ ≈ 1.37e11 FLOPs（浮点运算次数），足以摊薄启动与拷贝开销
 N = 4096
 A_cpu = torch.randn(N, N)
 B_cpu = torch.randn(N, N)
-# 把随机矩阵从主机内存拷贝到显存（H2D）
+# 把随机矩阵从主机内存拷贝到显存（H2D，Host to Device，主机到设备）
 A_gpu = A_cpu.cuda()
 B_gpu = B_cpu.cuda()
 
 # 预热
-# 首次调用会触发 cuBLAS 初始化与 GPU 时钟爬升，先空跑一次把它排除在计时之外
+# 首次调用会触发 cuBLAS（NVIDIA 的 GPU 矩阵运算库）初始化与 GPU 时钟爬升，先空跑一次把它排除在计时之外
 torch.mm(A_gpu, B_gpu)
 torch.cuda.synchronize()
 
@@ -501,8 +501,8 @@ $$
 📌 **关键点**：在设计分布式训练策略时，应该让通信量大的并行维度（如张量并行）放在高带宽的机内 NVLink 上，通信量相对较小的并行维度（如数据并行、流水线并行）放在机间 InfiniBand 上。
 
 ```bash
-# 目的：确认多卡之间的互联拓扑（NVLink / NVSwitch / PCIe / 跨 NUMA），为并行策略选择提供依据。
-# 预期结果：topo -m 打印 GPU 两两之间的连接类型矩阵（如 NV18、NV12、PIX、SYS）；nvlink -s 打印每条 NVLink 的状态与流量统计。
+# 目的：确认多卡之间的互联拓扑（NVLink / NVSwitch / PCIe / 跨 NUMA——每颗 CPU 配一块访问更快的本地内存，跨组访问会变慢），为并行策略选择提供依据。
+# 预期结果：topo -m 打印 GPU 两两之间的连接类型矩阵（如 NV18、NV12、PIX、SYS；NV 后数字是 NVLink 条数，PIX 指同一 PCIe 交换机下，SYS 指走系统总线）；nvlink -s 打印每条 NVLink 的状态与流量统计。
 # 查看 GPU 拓扑信息
 nvidia-smi topo -m
 

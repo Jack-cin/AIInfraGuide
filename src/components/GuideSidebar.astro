@@ -1,8 +1,8 @@
 ---
 // 目的：教程文档左侧的分类/章节导航栏，列出各分类下的文章并按章节层级折叠展示。
-// 输入（Props）：categories（限定只显示的分类；不传显示全部）、urlPrefix（链接前缀，默认 '/guides'）。
-// 数据来源：构建期通过 getCollection('guides') 读取全部非草稿文章，按分类过滤、order 排序并用 groupByChapter 分组。
-// 输出/结果：sticky 定位、可滚动的侧边栏；当前页高亮并在加载时自动滚动到视野中央；章节可点击箭头展开/折叠。
+// 输入（Props，组件从外部接收的参数）：categories（限定只显示的分类；不传显示全部）、urlPrefix（链接前缀，默认 '/guides'）。
+// 数据来源：构建期（网站打包成静态页面的时候）通过 getCollection('guides') 读取全部非草稿文章，按分类过滤、order 排序并用 groupByChapter 分组。
+// 输出/结果：sticky（滚动时吸附在窗口固定位置的定位方式）定位、可滚动的侧边栏；当前页高亮并在加载时自动滚动到视野中央；章节可点击箭头展开/折叠。
 import { getCollection } from 'astro:content';
 import { GUIDE_CATEGORIES, type CategorySlug } from '../utils/categories';
 import { groupByChapter } from '../utils/chapterGrouping';
@@ -215,7 +215,7 @@ const grouped = categoriesToShow
     }
 
     // Chapter toggle buttons
-    // 每个 .chapter-toggle 只控制其所在 .chapter-group 内的 .chapter-children 显隐，并同步 aria/视觉状态
+    // 每个 .chapter-toggle 只控制其所在 .chapter-group 内的 .chapter-children 显隐，并同步 aria（无障碍属性，供读屏软件识别）/视觉状态
     document.querySelectorAll('.chapter-toggle').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();

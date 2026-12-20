@@ -1,8 +1,8 @@
 ---
-// 目的：教程文章详情页的统一三栏布局组件（左侧分类侧边栏 + 中间正文 + 右侧目录 TOC）。
-// 输入（Props）：guide（当前 guides 集合条目）、sameCategory（同分类已排序文章，用于上/下一篇）、
+// 目的：教程文章详情页的统一三栏布局组件（左侧分类侧边栏 + 中间正文 + 右侧目录 TOC（Table of Contents，页内目录导航））。
+// 输入（Props，组件从外部接收的参数）：guide（当前 guides 集合条目）、sameCategory（同分类已排序文章，用于上/下一篇）、
 //               sidebarCategories（侧边栏只显示的分类）、urlPrefix（文章 URL 前缀，如 '/cuda'）。
-// 输出/结果：渲染文章头部（分类、日期、标题、简介、标签）、Markdown/MDX 正文、上下篇导航与目录。
+// 输出/结果：渲染文章头部（分类、日期、标题、简介、标签）、Markdown/MDX（可在 Markdown 里嵌组件的格式）正文、上下篇导航与目录。
 import { type CollectionEntry, render } from 'astro:content';
 import GuideSidebar from './GuideSidebar.astro';
 import TableOfContents from './TableOfContents.astro';
@@ -30,7 +30,7 @@ const currentIndex = sameCategory.findIndex((g) => g.id === guide.id);
 const prevGuide = currentIndex > 0 ? sameCategory[currentIndex - 1] : null;
 const nextGuide = currentIndex < sameCategory.length - 1 ? sameCategory[currentIndex + 1] : null;
 
-// 拼接部署 BASE_URL（支持 GitHub Pages 子路径部署），确保站内链接带正确前缀
+// 拼接部署 BASE_URL（站点部署的根路径前缀，支持 GitHub Pages 子路径部署），确保站内链接带正确前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
@@ -84,7 +84,7 @@ const getPath = (path: string) => {
       )}
     </header>
 
-    <!-- 正文：用 Tailwind Typography(prose) 定制 Markdown 排版（标题、链接、行内代码、引用、图片等），
+    <!-- 正文：用 Tailwind Typography（Tailwind 的排版插件，prose 是它提供的样式类）定制 Markdown 排版（标题、链接、行内代码、引用、图片等），
          并移除 prose 对 <pre> 的默认内边距/圆角，交给代码块样式统一控制 -->
     <!-- Article Body -->
     <div

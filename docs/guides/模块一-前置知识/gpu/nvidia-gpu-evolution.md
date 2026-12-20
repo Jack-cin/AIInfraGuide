@@ -89,7 +89,7 @@ $$
 Volta 开启了一个重要的编程范式转变：要想充分利用 Tensor Core，你的矩阵维度需要是 8 的倍数（后续架构进一步放宽），数据类型需要使用混合精度（FP16 计算 + FP32 累加）。这也是 NVIDIA 混合精度训练（AMP）的硬件基础。
 
 ```python
-# 目的：演示 PyTorch 混合精度训练（AMP）的标准流程，利用 Volta/Ampere Tensor Core 的 FP16 算力加速训练
+# 目的：演示 PyTorch 混合精度训练（AMP，Automatic Mixed Precision，自动混合精度）的标准流程，利用 Volta/Ampere Tensor Core 的 FP16 算力加速训练
 # 预期结果：矩阵乘在 FP16 下执行、梯度缩放由 GradScaler 自动管理（避免 FP16 下溢），参数与累加器仍保持 FP32，正常收敛
 # PyTorch 中使用混合精度训练（Volta 时代开始受益）
 import torch
@@ -136,13 +136,13 @@ Volta 主要面向训练场景。但到了模型部署阶段，推理对延迟�
 Turing 架构推动了 **模型量化（Quantization）** 在工业界的普及。TensorRT 的 INT8 量化 pipeline 正是以 Turing 架构为目标设计的：
 
 ```bash
-# 目的：把训练/导出的模型走一遍 TensorRT INT8 量化推理的典型构建流程（Turing 及之后架构的整数 Tensor Core 加速）
-# 预期结果：得到 FP32 精度的 ONNX 模型，再构建出可在 GPU 上高速执行的 INT8 engine 文件；推理吞吐相对 FP16 可再翻倍
+# 目的：把训练/导出的模型走一遍 TensorRT（NVIDIA 的推理加速引擎，把模型编译优化后再跑）INT8 量化推理的典型构建流程（Turing 及之后架构的整数 Tensor Core 加速）
+# 预期结果：得到 FP32 精度的 ONNX 模型，再构建出可在 GPU 上高速执行的 INT8 engine 文件（引擎编译好的推理执行文件）；推理吞吐相对 FP16 可再翻倍
 # 使用 TensorRT 进行 INT8 量化推理的典型流程
 # 1. 导出 ONNX 模型（中间表示，与框架解耦）
 python export_onnx.py --model resnet50 --output model.onnx
 
-# 2. 用 trtexec 构建 INT8 engine（需要校准数据集）
+# 2. 用 trtexec（TensorRT 自带的命令行工具）构建 INT8 engine（需要校准数据集）
 # --int8 开启 INT8 量化；--calib 复用/生成校准缓存以确定各层动态范围；--saveEngine 把序列化后的 engine 写入磁盘
 trtexec --onnx=model.onnx --int8 --calib=calibration_cache.bin --saveEngine=model_int8.engine
 ```
@@ -181,7 +181,7 @@ Ampere 引入了 **TF32（TensorFloat-32）** 精度格式。TF32 使用 FP32 �
 # 查看 A100 支持的 MIG 配置（-lgip = list GPU instance profiles）
 nvidia-smi mig -lgip
 
-# 创建一个 MIG 实例（以 3g.20gb 为例：3 个 Compute Slice + 20GB 显存）
+# 创建一个 MIG 实例（以 3g.20gb 为例：3 个 Compute Slice（把 GPU 计算资源切成的若干小片）+ 20GB 显存）
 # -cgi 按 profile id 创建 GPU instance，-C 顺带创建对应的 compute instance（CUDA 计算可用的最小单元）
 sudo nvidia-smi mig -cgi 9,9 -C
 
@@ -265,7 +265,7 @@ model.layer = te.Linear(hidden_size, hidden_size)
 
 # 启用 FP8 自动混合精度：上下文内支持 FP8 的算子走 FP8 Tensor Core，其余算子保持 BF16
 with te.fp8_autocast(enabled=True):
-    output = model(input_data)  # 前向：Transformer Engine 自动完成量化、FP8 GEMM 与反量化（delayed scaling）
+    output = model(input_data)  # 前向：Transformer Engine 自动完成量化、FP8 GEMM（通用矩阵乘法）与反量化（delayed scaling——延迟缩放：沿用上一次统计的缩放系数做量化）
 ```
 
 #### NVLink 4.0 与 NVSwitch

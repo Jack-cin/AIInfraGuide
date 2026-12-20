@@ -1,7 +1,7 @@
 ---
-// 目的：文章右侧「ON THIS PAGE」目录（TOC），只保留 h2/h3 标题并随滚动高亮当前章节。
-// 输入（Props）：headings（由 astro:content render() 抽取的标题数组：depth/slug/text）。
-// 输出/结果：sticky 目录列表 + 一条随激活项位置/高度移动的蓝色指示条（IntersectionObserver 驱动）。
+// 目的：文章右侧「ON THIS PAGE」目录（TOC，按标题生成的页内导航），只保留 h2/h3 标题并随滚动高亮当前章节。
+// 输入（Props，组件调用方传进来的参数）：headings（由 astro:content render() 抽取的标题数组：depth/slug/text）。
+// 输出/结果：sticky（滚动时固定在视口顶部的定位方式）目录列表 + 一条随激活项位置/高度移动的蓝色指示条（由 IntersectionObserver 驱动，它是浏览器提供的「元素是否进入视口」监听 API）。
 interface Props {
   headings: { depth: number; slug: string; text: string }[];
 }
@@ -48,13 +48,13 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 )}
 
 <script>
-  // 滚动监听：用 IntersectionObserver 监测正文 h2/h3，进入顶部视口区域的标题即为当前激活项；
+  // 滚动监听：用 IntersectionObserver 监测正文 h2/h3，进入顶部视口（浏览器里看得见的那块区域）的标题即为当前激活项；
   // 同步更新目录文字样式，并把指示条移动到对应目录项的高度范围。
   function initToc() {
     const indicator = document.querySelector('.toc-indicator') as HTMLElement | null;
     const links = document.querySelectorAll('.toc-link');
 
-    // 清除所有目录项的激活样式，再为 slug 对应项加粗高亮并移动指示条（上下各留 4px 内缩）
+    // 清除所有目录项的激活样式，再为 slug（URL 里用的短英文标识）对应项加粗高亮并移动指示条（上下各留 4px 内缩）
     function setActive(slug: string) {
       links.forEach((link) => {
         link.classList.remove('!text-gray-900', 'dark:!text-white', 'font-medium');
@@ -91,6 +91,6 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
     document.querySelectorAll('article h2[id], article h3[id]').forEach((el) => observer.observe(el));
   }
 
-  // Astro 会把组件内 <script> 打包为 defer 模块，执行时正文 DOM 已解析完毕，可直接初始化
+  // Astro 会把组件内 <script> 打包为 defer（延迟到页面解析完再执行）模块，执行时正文 DOM 已解析完毕，可直接初始化
   initToc();
 </script>

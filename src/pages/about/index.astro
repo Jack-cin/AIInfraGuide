@@ -4,13 +4,13 @@
 // 输出/结果：纯静态展示页，所有联系卡片外链新窗口打开。
 import Layout from '../../layouts/Layout.astro';
 
-// 拼接部署 BASE_URL 前缀
+// 拼接部署 BASE_URL（站点部署的基础路径前缀）前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
-// 作者专长标签列表，渲染为 Hero 下方的圆角胶囊标签
+// 作者专长标签列表，渲染为 Hero（页面顶部的大横幅主视觉区）下方的圆角胶囊标签
 const expertise = ['分布式训练', '推理优化', '算子优化', 'CPU+GPU异构优化', 'CUDA', 'HPC'];
 
 // 社交联系方式配置：label 展示平台名、value 账号名、href 跳转地址、accent/bg 主题文字/背景色类、icon 内联 SVG path
@@ -147,7 +147,7 @@ const contacts = [
           })}
         </div>
 
-        <!-- 微信交流群二维码卡片：图片托管在 GitHub Pages 绝对地址上，lazy 懒加载 -->
+        <!-- 微信交流群二维码卡片：图片托管在 GitHub Pages 绝对地址上，lazy 懒加载（滚动到附近才加载图片） -->
         <!-- WeChat group QR -->
         <div class="mt-8 flex flex-col sm:flex-row items-center gap-6 p-6 rounded-2xl border border-gray-200 dark:border-white/[0.06] bg-gradient-to-br from-gray-50/80 to-white dark:from-white/[0.04] dark:to-white/[0.01]">
           <img

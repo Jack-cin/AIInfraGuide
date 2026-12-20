@@ -1,11 +1,11 @@
 ---
-// 目的：全局「代码块复制」按钮组件（无静态 DOM，逻辑全部在客户端脚本中）。
-// 行为：页面加载后为每个由 Shiki/Astro 渲染出的 <pre class="astro-code"> 动态追加一个 Copy 按钮，
+// 目的：全局「代码块复制」按钮组件（页面里没有写死的 DOM，即页面元素，逻辑全部在客户端脚本中）。
+// 行为：页面加载后为每个由 Shiki（把代码渲染成带语法高亮 HTML 的工具）/Astro 渲染出的 <pre class="astro-code"> 动态追加一个 Copy 按钮，
 //       点击时把代码文本写入系统剪贴板并短暂显示「Copied!」。
 // 副作用：修改 DOM（向每个代码块末尾 insert 按钮）、读写剪贴板；被 Layout.astro 全站挂载。
 ---
 
-<!-- 复制/完成状态两套图标（内联 SVG 字符串），由脚本在点击后切换按钮 innerHTML。 -->
+<!-- 复制/完成状态两套图标（内联 SVG 字符串），由脚本在点击后切换按钮 innerHTML（元素内部的 HTML 内容）。 -->
 <script>
   // 复制图标（两个重叠矩形）
   const COPY_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;

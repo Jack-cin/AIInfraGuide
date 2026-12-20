@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// 目的：节点工具脚本——批量把 Hexo 格式的面试经验 Markdown（含 YAML frontmatter）
-//       转换成 Astro 内容集合格式（docs/interview/*.md），并自动推导公司、层级、面试类型、
+// 目的：节点工具脚本——批量把 Hexo（博客框架）格式的面试经验 Markdown（含 YAML frontmatter，即开头 --- 之间的元数据块）
+//       转换成 Astro 内容集合（Astro 统一管理 Markdown 内容的方式）格式（docs/interview/*.md），并自动推导公司、层级、面试类型、
 //       面试轮次、排序号与描述等结构化字段。
 // 预期结果：在 docs/interview 下生成与源文件一一对应的 .md（文件名中的下划线换成连字符），
-//           frontmatter 满足 src/content/config.ts 中 interview schema；控制台打印转换数量与各层级统计。
+//           frontmatter 满足 src/content/config.ts 中 interview schema（规定字段名和类型的结构定义）；控制台打印转换数量与各层级统计。
 /**
  * Hexo → Astro interview post converter
  * Reads 182 Hexo-format .md files and converts them to Astro content collection format.
@@ -20,7 +20,7 @@ const SOURCE_DIR = path.resolve(
   import.meta.dirname,
   '../../zhengshengning.github.io/source/_posts/面试宝典/AI Infra/AIInfra面经',
 );
-// 输出目录：项目的 docs/interview，由 Astro interview 内容集合通过 glob loader 读取。
+// 输出目录：项目的 docs/interview，由 Astro interview 内容集合通过 glob loader（按通配符批量读取文件的加载器）读取。
 const OUTPUT_DIR = path.resolve(import.meta.dirname, '../docs/interview');
 
 // Sub-departments that fold into the parent company
@@ -266,12 +266,12 @@ function main() {
     const pubDate = extractDate(frontmatter.date);
     const cleanedBody = cleanBody(body);
 
-    // 自动生成 SEO 描述：公司 + 面试类型/轮次 + 覆盖方向；无标签时用 "AI Infra" 兜底。
+    // 自动生成 SEO（搜索引擎优化，给搜索结果展示的摘要）描述：公司 + 面试类型/轮次 + 覆盖方向；无标签时用 "AI Infra" 兜底。
     const topicStr = tags.length > 0 ? tags.join('、') : 'AI Infra';
     const roundStr = round ? round : '';
     const description = `${company === '综合' ? '' : company + ' '}AI Infra ${interviewType !== '未知' ? interviewType : ''}${roundStr}面试真题，涵盖${topicStr}等方向`;
 
-    // 输出文件名把下划线换成连字符，生成更规范的 URL slug。
+    // 输出文件名把下划线换成连字符，生成更规范的 URL slug（网址里的短标识）。
     const outFilename = file.replace(/_/g, '-');
 
     entries.push({

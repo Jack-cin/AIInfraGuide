@@ -1,10 +1,10 @@
-// 目的：章节分组工具——把扁平的 guides 文章列表组织成「章节标题 → 子文章」两级结构，
+// 目的：章节分组工具——把扁平的（没有层级的平铺）guides 文章列表组织成「章节标题 → 子文章」两级结构，
 //       或展开为阅读顺序，供侧边栏目录与上一章/下一章导航使用。
 // 预期结果：groupByChapter 返回 { chapters: [{ chapter, children }], ungrouped }；
 //           flattenChapterOrder 返回按「未分组 → 第1章 → 第1章子文 → 第2章 → …」排列的文章数组。
 import type { CollectionEntry } from 'astro:content';
 
-// guides 集合条目的类型别名，便于下方函数签名复用。
+// guides 集合（Astro 的内容集合，相当于一类文章的目录）条目的类型别名，便于下方函数签名复用。
 type Guide = CollectionEntry<'guides'>;
 
 // 一个章节分组：章节入口文章（标题形如「第N章 …」）+ 挂在该章下的子文章列表。
@@ -23,7 +23,7 @@ export interface GroupedResult {
 }
 
 /** Regex to detect chapter files by title: "第N章" */
-// 标题以「第N章」开头的文章视为章节入口；捕获组 1 是章节数字。
+// 标题以「第N章」开头的文章视为章节入口；捕获组 1（正则里用括号圈出、能单独取出的那一小段）是章节数字。
 const CHAPTER_TITLE_RE = /^第(\d+)章/;
 
 /** Check if an item is a chapter file (by title) */
@@ -47,7 +47,7 @@ function getChapterNumber(item: Guide): number {
  */
 // 输入：任意顺序的 guides 条目数组；输出：按章节号排序的章节组 + 未归组文章。
 export function groupByChapter(items: Guide[]): GroupedResult {
-  // 先按 frontmatter.order 升序排序（复制后排序，不修改入参），保证章内子文章顺序稳定。
+  // 先按 frontmatter.order 升序排序（frontmatter 是文章头部记录标题、顺序等信息的元数据区；复制后排序，不修改入参），保证章内子文章顺序稳定。
   const sorted = [...items].sort((a, b) => a.data.order - b.data.order);
 
   // Separate chapter entries and regular articles

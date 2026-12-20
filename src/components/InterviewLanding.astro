@@ -1,8 +1,8 @@
 ---
-// 目的：面试宝典（/interview）的落地页组件，提供统计概览、按梯队/公司分类的入口卡片与备考建议。
-// 输入（Props）：urlPrefix（面经文章 URL 前缀）。
-// 数据来源：构建期读取 interview 集合中全部非草稿条目，用 groupByCompany 按梯队 -> 公司 -> 文章分组。
-// 输出/结果：Hero 区域（总篇数/公司数/梯队数、开始浏览按钮）、梯队卡片（含公司标签及文章数）、备考建议列表。
+// 目的：面试宝典（/interview）的落地页（进入该板块的首页）组件，提供统计概览、按梯队/公司分类的入口卡片与备考建议。
+// 输入（Props，组件从外部接收的参数）：urlPrefix（面经文章 URL 前缀）。
+// 数据来源：构建期（网站打包成静态页面的时候）读取 interview 集合中全部非草稿条目，用 groupByCompany 按梯队 -> 公司 -> 文章分组。
+// 输出/结果：Hero 区域（页面顶部最醒目的大标题区：总篇数/公司数/梯队数、开始浏览按钮）、梯队卡片（含公司标签及文章数）、备考建议列表。
 import { getCollection } from 'astro:content';
 import InterviewSidebar from './InterviewSidebar.astro';
 import { groupByCompany, TIER_META } from '../utils/companyGrouping';
@@ -20,7 +20,7 @@ const totalArticles = interviews.length;
 const totalCompanies = new Set(interviews.map((i) => i.data.company)).size;
 const totalTiers = new Set(interviews.map((i) => i.data.tier)).size;
 
-// 拼接部署 BASE_URL 前缀
+// 拼接部署 BASE_URL（站点部署的根路径前缀）前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;

@@ -1,7 +1,7 @@
 ---
-// 目的：通用教程详情页（路由 /guides/<slug>），承接不属于独立模块前缀的教程分类（如 learning-path、
+// 目的：通用教程详情页（路由 /guides/<slug>，slug 是 URL 里代表这篇文章的短名），承接不属于独立模块前缀的教程分类（如 learning-path、
 //       performance-analysis 等，以及排除 'course' 分类后的所有文章）。
-// 数据来源：guides 集合中 category !== 'course' 的非草稿文章；同分类文章经 flattenChapterOrder 展平用于上下篇。
+// 数据来源：guides 集合（Astro 的内容集合，相当于一类文章的目录）中 category !== 'course' 的非草稿文章；同分类文章经 flattenChapterOrder 展平用于上下篇。
 // 输出/结果：复用 Layout + GuideContent 渲染文章（URL 前缀固定 '/guides'）。
 import { type CollectionEntry, getCollection } from 'astro:content';
 import Layout from '../../layouts/Layout.astro';

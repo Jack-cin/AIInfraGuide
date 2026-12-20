@@ -1,9 +1,9 @@
-/* 目的：站点全局样式表——在 Tailwind 三层指令之上，补充自定义工具类、代码块（Mac 窗口风格）、
-   复制按钮、表格容器、标题锚点、文章目录、KaTeX 公式滚动、参考资料区块与 Mermaid 图表的样式。
+/* 目的：站点全局样式表——在 Tailwind（CSS 原子化样式框架）三层指令之上，补充自定义工具类、代码块（Mac 窗口风格）、
+   复制按钮、表格容器、标题锚点、文章目录、KaTeX（网页数学公式排版库）公式滚动、参考资料区块与 Mermaid（用文本画流程图的工具）图表的样式。
    预期结果：所有页面（含亮/暗色主题）的排版、组件外观与移动端滚动行为保持一致；
-   本文件只声明样式，不改变任何 DOM 结构或脚本逻辑。 */
+   本文件只声明样式，不改变任何 DOM（浏览器里由标签组成的页面结构树）结构或脚本逻辑。 */
 
-/* Tailwind 三层指令：注入基础重置（base）、组件类（components）与原子工具类（utilities）。 */
+/* Tailwind 三层指令：注入基础重置（base）、组件类（components）与原子工具类（utilities，每个类只管一个 CSS 属性的小样式）。 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -65,7 +65,7 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
-/* 用户偏好减少动效时关闭阴影过渡动画（无障碍）。 */
+/* 用户偏好减少动效时关闭阴影过渡动画（无障碍：照顾对动效敏感的用户）。 */
 @media (prefers-reduced-motion: reduce) {
   #site-header {
     transition: none !important;
@@ -75,11 +75,11 @@
 /* ═══════════════════════════════════════
    Code Block — Mac Window Style
    ═══════════════════════════════════════ */
-/* 代码块整体为 Mac 窗口风格：顶部红黄绿三点、右上角语言标签、左侧绿色强调边、CSS 计数器行号、
+/* 代码块整体为 Mac 窗口风格：顶部红黄绿三点、右上角语言标签、左侧绿色强调边、CSS 计数器（CSS 自带的自动递增编号功能）行号、
    亮/暗双主题配色，以及悬停时出现的复制按钮。 */
 
 /* ── Light mode: override white to light gray ── */
-/* 亮色模式：把 Shiki 默认白底覆盖为浅灰色，与页面背景区分。 */
+/* 亮色模式：把 Shiki（把代码转成带语法高亮 HTML 的工具）默认白底覆盖为浅灰色，与页面背景区分。 */
 .prose pre.astro-code {
   background-color: #f6f8fa !important;
 }
@@ -90,7 +90,7 @@ html.dark .prose pre.astro-code {
   background-color: var(--shiki-dark-bg) !important;
 }
 
-/* 暗色模式下每个 token 的 span：颜色、背景、斜体/粗体/下划线全部切到暗色主题变量。 */
+/* 暗色模式下每个 token（语法高亮里按词切出的一小块，如关键字、变量名）的 span：颜色、背景、斜体/粗体/下划线全部切到暗色主题变量。 */
 html.dark .astro-code span {
   color: var(--shiki-dark) !important;
   background-color: var(--shiki-dark-bg) !important;
@@ -100,7 +100,7 @@ html.dark .astro-code span {
 }
 
 /* ── Container ── */
-/* 代码块容器：圆角卡片 + 左侧 3px 绿色强调条 + 阴影；overflow:hidden 让伪元素圆角裁切生效。 */
+/* 代码块容器：圆角卡片 + 左侧 3px 绿色强调条 + 阴影；overflow:hidden 让伪元素（::before/::after 这类凭空造出来的元素）圆角裁切生效。 */
 .prose pre.astro-code {
   position: relative;
   margin: 1.75em 0;
@@ -163,7 +163,7 @@ html.dark .astro-code span {
 }
 
 /* ── Code body ── */
-/* 代码正文区：左右留白 + 语法高亮背景透明（由 pre 统一提供底色）+ 等宽字体 + 开启连字；
+/* 代码正文区：左右留白 + 语法高亮背景透明（由 pre 统一提供底色）+ 等宽字体 + 开启连字（把相邻字符拼成一个更紧凑的字形）；
    counter-reset: line 初始化行号计数器，供 .line::before 递增。 */
 .prose pre.astro-code > code {
   display: block;
@@ -236,7 +236,7 @@ html.dark .astro-code span {
 }
 
 /* ── Prevent prose inline-code styles from leaking into code blocks ── */
-/* 清除 typography 插件对行内 code 的颜色/背景/内边距设置，避免污染代码块内部 <code> 的 token 颜色。 */
+/* 清除 typography 插件（Tailwind 的 prose 正文排版插件）对行内 code 的颜色/背景/内边距设置，避免污染代码块内部 <code> 的 token 颜色。 */
 .prose pre.astro-code code {
   color: inherit;
   background: transparent;
@@ -321,7 +321,7 @@ html.dark .astro-code span {
 /* ═══════════════════════════════════════
    Tables (wrapped by rehype-table-wrap)
    ═══════════════════════════════════════ */
-/* 表格样式：配合 rehype-table-wrap 插件生成的 .table-wrap 容器，实现圆角卡片 + 窄屏横向滚动。 */
+/* 表格样式：配合 rehype-table-wrap 插件（把 Markdown 转成 HTML 时给表格套一层外壳的插件）生成的 .table-wrap 容器，实现圆角卡片 + 窄屏横向滚动。 */
 
 /* ── Container: rounded card, scrolls horizontally on narrow screens ── */
 .prose .table-wrap {
@@ -402,7 +402,7 @@ html.dark .astro-code span {
   color: #f3f4f6;
 }
 
-/* 数据行：分隔线、斑马纹、悬停高亮背景（带过渡）。 */
+/* 数据行：分隔线、斑马纹（单双行深浅交替的底色，便于横向对读）、悬停高亮背景（带过渡）。 */
 .prose .table-wrap tbody tr {
   border-bottom: 1px solid #f0f1f3;
   transition: background-color 0.15s ease;
@@ -458,7 +458,7 @@ html.dark .astro-code span {
    Heading anchors (rehype-autolink-headings wraps the text in <a>)
    Keep headings in heading color instead of link blue.
    ═══════════════════════════════════════ */
-/* 标题锚点：让自动生成的 <a href="#..."> 包裹链接继承标题颜色与字重，不显示下划线/链接蓝色。 */
+/* 标题锚点（标题旁可点击复制的 # 链接）：让自动生成的 <a href="#..."> 包裹链接继承标题颜色与字重，不显示下划线/链接蓝色。 */
 .prose :is(h1, h2, h3, h4, h5, h6) > a[href^="#"] {
   color: inherit;
   font-weight: inherit;
@@ -541,7 +541,7 @@ html.dark .astro-code span {
 /* ═══════════════════════════════════════
    Mermaid Diagrams
    ═══════════════════════════════════════ */
-/* Mermaid 图表容器：卡片边框 + 横向滚动；SVG 最大不超过容器宽且居中（flex-shrink:0 防止被压缩变形）。 */
+/* Mermaid 图表容器：卡片边框 + 横向滚动；SVG（矢量图形格式，放大不糊）最大不超过容器宽且居中（flex-shrink:0 防止被压缩变形）。 */
 /* Tall diagrams render at natural size; wide ones scroll horizontally once
    shrinking further would make the labels unreadable (see Layout.astro). */
 .mermaid {

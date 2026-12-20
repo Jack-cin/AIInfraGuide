@@ -1,8 +1,8 @@
 ---
 // 目的：面试宝典的左侧导航栏，按「梯队 -> 公司 -> 面经文章」三级结构展示全部已发布面经。
-// 输入（Props）：urlPrefix（文章链接前缀，默认 '/interview'）。
-// 数据来源：构建期读取 interview 集合（过滤 draft），用 groupByCompany 分组。
-// 输出/结果：sticky 可滚动侧边栏；当前文章所属公司默认展开并高亮当前文章；公司项可点击箭头展开/折叠。
+// 输入（Props，组件从外部接收的参数）：urlPrefix（文章链接前缀，默认 '/interview'）。
+// 数据来源：构建期（网站打包成静态页面的时候）读取 interview 集合（过滤 draft），用 groupByCompany 分组。
+// 输出/结果：sticky（滚动时吸附在窗口固定位置的定位方式）可滚动侧边栏；当前文章所属公司默认展开并高亮当前文章；公司项可点击箭头展开/折叠。
 import { getCollection } from 'astro:content';
 import { groupByCompany, TIER_META } from '../utils/companyGrouping';
 

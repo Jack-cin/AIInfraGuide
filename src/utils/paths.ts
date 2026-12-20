@@ -1,4 +1,4 @@
-// 目的：导航路径工具——生成带站点 base 前缀的站内链接。
+// 目的：导航路径工具——生成带站点 base（站点部署的子路径）前缀的站内链接。
 // 预期结果：getPath('/guides/x') 在 base 为 /AIInfraGuide 时返回 '/AIInfraGuide/guides/x'；
 //           本地开发 base 为 '/' 时原样返回 '/guides/x'，适配 GitHub Pages 子路径部署。
 export function getPath(path: string): string {

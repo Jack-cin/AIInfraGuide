@@ -1,7 +1,7 @@
 ---
 // 目的：首页「知识库」网格中的单张分类卡片，展示某个 AI Infra 学习模块的图标、标题、简介与文章数量，
 //       点击后跳转到对应模块落地页。
-// 输入（Props）：icon（图标名，当前仅用于接口占位）、title/description（展示文案）、href（目标链接）、
+// 输入（Props，组件从外部接收的参数）：icon（图标名，当前仅用于接口占位）、title/description（展示文案）、href（目标链接）、
 //               count（该分类文章数）、slug（分类标识，用于选择配色和图标）。
 // 输出/结果：渲染一张带悬停渐变光晕、顶部渐变强调线、图标缩放和「探索 →」提示的卡片。
 interface Props {
@@ -29,7 +29,7 @@ const gradientMap: Record<string, { from: string; to: string; glow: string }> = 
 const gradient = gradientMap[slug] || gradientMap['learning-path'];
 ---
 
-<!-- 整张卡片是一个 <a>，通过 group-hover 让内部子元素联动响应悬停；CSS 变量把主题色下传给伪样式。 -->
+<!-- 整张卡片是一个 <a>，通过 group-hover（Tailwind 中鼠标悬停整张卡片时生效的样式开关）让内部子元素联动响应悬停；CSS 变量（--card-from 这类自定义样式值）把主题色下传给伪样式。 -->
 <a
   href={href}
   class="group relative block p-6 rounded-2xl cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] bg-white dark:bg-white/[0.03] border border-gray-200 dark:border-white/[0.06] hover:border-gray-300 dark:hover:border-white/[0.12] hover:shadow-xl hover:-translate-y-1"

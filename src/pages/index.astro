@@ -1,8 +1,8 @@
 ---
-// 目的：站点首页，包含 Hero 宣传区、知识库分类卡片网格与最新博客文章三部分。
-// 数据来源：guides 集合（统计各分类文章数与首篇文章）、posts 集合（按发布日期倒序），
+// 目的：站点首页，包含 Hero（网页顶部的大标题宣传区）、知识库分类卡片网格与最新博客文章三部分。
+// 数据来源：guides 集合（Astro 的内容集合，相当于一类文章的目录；统计各分类文章数与首篇文章）、posts 集合（按发布日期倒序），
 //           并与 about 目录下的两个独立页面合并为「博客卡片」取最新 3 条。
-// 输出/结果：纯静态首页，分类卡片链接到各模块落地页，博客卡片链接到 /blog/<id> 或 /about 页面。
+// 输出/结果：纯静态首页，分类卡片链接到各模块落地页（模块的入口首页），博客卡片链接到 /blog/<id> 或 /about 页面。
 import Layout from '../layouts/Layout.astro';
 import CategoryCard from '../components/CategoryCard.astro';
 import { getCollection } from 'astro:content';
@@ -20,7 +20,7 @@ const getPathEarly = (path: string) => {
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
-// 两个静态「关于」页面也被视为博客卡片参与「最新 3 篇」排序（pubDate 为手写固定日期）
+// 两个静态「关于」页面也被视为博客卡片参与「最新 3 篇」排序（pubDate 即发布日期字段，为手写固定日期）
 const aboutPages = [
   {
     title: '草帽路飞介绍',
@@ -73,7 +73,7 @@ const categoryDescriptions: Record<string, string> = {
   'performance-analysis': '性能瓶颈定位、Profiling 工具与调优策略',
 };
 
-// 分类 slug -> 落地页路径前缀：有独立模块页的分类指向其前缀，其余（学习路线、性能分析）走通用 /guides
+// 分类 slug（URL 里用的英文短标识） -> 落地页路径前缀：有独立模块页的分类指向其前缀，其余（学习路线、性能分析）走通用 /guides
 const categoryUrlPrefix: Record<string, string> = {
   'learning-path': '/guides/ai-infra学习路线',
   'prerequisites': '/prerequisites',
@@ -101,7 +101,7 @@ const getFirstGuideUrl = (category: string, urlPrefix: string) => {
 
 <!-- 使用 Layout 默认 title/description；页面分 Hero / 知识库分类 / 最新博客 三段 -->
 <Layout>
-  <!-- 顶部 Hero：背景网格纹理 + 两团渐变光斑 + 底部白色渐隐，前景为徽章、大标题、副标题与两个 CTA 按钮 -->
+  <!-- 顶部 Hero：背景网格纹理 + 两团渐变光斑 + 底部白色渐隐，前景为徽章、大标题、副标题与两个 CTA（Call To Action，引导用户点击的行动按钮）按钮 -->
   <!-- Hero Section -->
   <section class="relative pt-28 pb-24 overflow-hidden">
     <!-- Background effects -->

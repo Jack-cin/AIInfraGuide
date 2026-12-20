@@ -1,6 +1,6 @@
-// 目的：rehype 插件——把「参考资料」标题（h2）到下一个 h2 之间的所有节点包进
+// 目的：rehype 插件（在 HTML 语法树上做批量改写的插件）——把「参考资料」标题（h2，二级标题）到下一个 h2 之间的所有节点包进
 //       <section class="references">，以便用更小、更淡的样式渲染参考文献列表而不影响正文其他部分。
-// 预期结果：AST 中「参考资料」h2 之后、下一个 h2 之前的兄弟节点都成为 section.references 的子节点；
+// 预期结果：AST（把文档表示成树形结构的数据，节点就是元素和文本）中「参考资料」h2 之后、下一个 h2 之前的兄弟节点都成为 section.references 的子节点；
 //           没有「参考资料」h2 的文档结构保持不变。
 // Wrap everything between a "参考资料" <h2> and the next <h2> in
 // <section class="references"> so the reference list can use a smaller,

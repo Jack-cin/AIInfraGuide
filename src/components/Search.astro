@@ -1,7 +1,7 @@
 ---
-// 目的：全站搜索弹窗组件，基于构建时生成的 Pagefind 静态索引实现客户端全文搜索（无后端）。
+// 目的：全站搜索弹窗组件，基于构建时生成的 Pagefind（构建站点时生成索引的开源全文搜索工具）静态索引实现客户端全文搜索（无后端）。
 // 交互：Cmd/Ctrl+K 或点击顶栏搜索按钮（派发 open-search 事件）打开；Esc、点击关闭按钮或遮罩关闭。
-// 优化：Pagefind UI 脚本与初始化在首次打开时才懒加载，避免拖慢首屏。
+// 优化：Pagefind UI 脚本与初始化在首次打开时才懒加载（用到时才去下载加载），避免拖慢首屏。
 import '@pagefind/default-ui/css/ui.css';
 ---
 
@@ -49,7 +49,7 @@ import '@pagefind/default-ui/css/ui.css';
     });
     initialized = true;
 
-    // 渲染完成后延迟聚焦搜索输入框（等待 Pagefind 完成 DOM 插入）
+    // 渲染完成后延迟聚焦搜索输入框（等待 Pagefind 把结果元素插入 DOM，即浏览器解析出的页面元素树）
     setTimeout(() => {
       const input = document.querySelector('.pagefind-ui__search-input') as HTMLInputElement;
       if (input) input.focus();

@@ -1,5 +1,5 @@
 ---
-// 目的：CUDA 编程与算子优化模块的文章详情页（路由 /cuda/<slug>），为 cuda-optimization 分类下每篇教程生成静态页。
+// 目的：CUDA 编程与算子优化模块的文章详情页（动态路由，即用一个文件匹配多个 URL，路径形如 /cuda/<slug>，slug 是 URL 里用的短英文标识），为 cuda-optimization 分类下每篇教程生成静态页。
 // 数据来源：guides 集合中 category === 'cuda-optimization' 的非草稿文章；同分类文章经 flattenChapterOrder
 //           按章节顺序展平后传给 GuideContent 用于上/下一篇导航。
 // 输出/结果：复用 Layout + GuideContent 渲染文章，侧边栏只显示当前分类。
@@ -32,7 +32,7 @@ const sameCategory = flattenChapterOrder(
 );
 ---
 
-<!-- 页面标题为「文章标题 - AIInfraGuide」，描述取文章 description；GuideContent 负责正文、侧边栏、TOC 与上下篇 -->
+<!-- 页面标题为「文章标题 - AIInfraGuide」，描述取文章 description；GuideContent 负责正文、侧边栏、TOC（页面目录）与上下篇 -->
 <Layout title={`${guide.data.title} - AIInfraGuide`} description={guide.data.description}>
   <GuideContent
     guide={guide}

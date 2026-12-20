@@ -72,7 +72,7 @@ NVSwitch 的核心价值在于**消除拓扑瓶颈**：无论哪两张卡之间�
 在 GPU 服务器上执行以下命令可以查看卡间互联方式：
 
 ```bash
-# 目的：查看 GPU 卡间互联拓扑（NVLink / PCIe / NUMA 关系），为并行策略的卡位分配提供依据
+# 目的：查看 GPU 卡间互联拓扑（NVLink / PCIe / NUMA 关系；NUMA 指每颗 CPU 配一块访问更快的本地内存，跨组访问变慢），为并行策略的卡位分配提供依据
 # 预期结果：输出 N x N 拓扑矩阵，NV18 表示两卡间有 18 条 NVLink 满速互联，PHB/SYS/NODE 表示走 PCIe 或系统总线
 nvidia-smi topo -m
 ```
@@ -174,7 +174,7 @@ RoCE（RDMA over Converged Ethernet）让标准以太网硬件也能支持 RDMA�
 在进入集合通信原语之前，先理解最基础的通信模式：**Send / Recv**——一个进程发送数据，另一个进程接收。就像两个人打电话，一对一，定向传递。
 
 ```python
-# 目的：演示最基础的点对点通信——rank 0 向 rank 1 定向发送一个张量
+# 目的：演示最基础的点对点通信——rank 0（参与训练的每个进程都有一个编号，叫 rank）向 rank 1 定向发送一个张量
 # 预期结果：rank 1 的 tensor 被原地填充为 [1.0, 2.0, 3.0] 并打印出来，其余 rank 的数据不受影响
 import torch
 import torch.distributed as dist
@@ -185,7 +185,7 @@ if dist.get_rank() == 0:
     tensor = torch.tensor([1.0, 2.0, 3.0]).cuda()  # 待发送数据，必须位于 GPU 显存
     dist.send(tensor, dst=1)          # rank 0 发送给 rank 1（同步操作，直到对方匹配接收才返回）
 else:
-    tensor = torch.zeros(3).cuda()    # 预分配与发送方同形状、同 dtype 的接收缓冲区
+    tensor = torch.zeros(3).cuda()    # 预分配与发送方同形状、同 dtype（数据类型，如 float32）的接收缓冲区
     dist.recv(tensor, src=0)          # rank 1 从 rank 0 接收数据，结果原地写入 tensor
     print(f"rank 1 received: {tensor}")  # 输出 tensor([1., 2., 3.], device='cuda:...')
 ```
@@ -433,7 +433,7 @@ import torch
 import torch.distributed as dist
 
 def setup(rank, world_size):
-    # 约定 rendezvous 地址与端口，所有进程必须一致才能互相发现并建连
+    # 约定 rendezvous（集合点）地址与端口，所有进程必须一致才能互相发现并建连
     os.environ["MASTER_ADDR"] = "localhost"
     os.environ["MASTER_PORT"] = "12355"
     # 初始化默认进程组：backend="nccl" 表示 GPU 集合通信走 NCCL
@@ -444,7 +444,7 @@ def setup(rank, world_size):
 def cleanup():
     dist.destroy_process_group()  # 销毁进程组，释放 NCCL 通道与显存缓冲区
 
-# AllReduce：所有卡的 tensor 求和，结果每张卡都拿到（全 1 矩阵求和后每个元素等于 world_size）
+# AllReduce：所有卡的 tensor 求和，结果每张卡都拿到（全 1 矩阵求和后每个元素等于 world_size，即参与通信的进程总数）
 tensor = torch.ones(1024, 1024, device=f"cuda:{dist.get_rank()}")
 dist.all_reduce(tensor, op=dist.ReduceOp.SUM)
 
@@ -514,7 +514,7 @@ NVIDIA 提供了 `nccl-tests` 工具用于测量多卡通信的实际带宽，�
 # 目的：编译 NVIDIA nccl-tests，并用 all_reduce_perf 实测单机 / 多机 AllReduce 的实际带宽
 # 预期结果：生成 build/all_reduce_perf，运行后输出各数据量下的 time / algbw / busbw，可与硬件理论带宽对照
 
-# 获取并编译（MPI=1 启用 MPI 多机启动能力，需给出 MPI / CUDA / NCCL 的安装路径）
+# 获取并编译（MPI=1 启用 MPI（多机并行程序常用的进程启动库）多机启动能力，需给出 MPI / CUDA / NCCL 的安装路径）
 git clone https://github.com/NVIDIA/nccl-tests.git
 cd nccl-tests
 make MPI=1 MPI_HOME=/usr/local/mpi CUDA_HOME=/usr/local/cuda NCCL_HOME=/usr/local/nccl

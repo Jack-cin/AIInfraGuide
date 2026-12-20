@@ -1,6 +1,6 @@
 ---
-// 目的：面试宝典文章详情页的三栏布局组件（左侧公司侧边栏 + 中间面经正文 + 右侧目录 TOC）。
-// 输入（Props）：entry（当前 interview 集合条目）、allInterviews（按公司顺序展平后的全部面经，用于上/下一篇）、
+// 目的：面试宝典文章详情页的三栏布局组件（左侧公司侧边栏 + 中间面经正文 + 右侧目录 TOC（Table of Contents，页内目录导航））。
+// 输入（Props，组件从外部接收的参数）：entry（当前 interview 集合条目）、allInterviews（按公司顺序展平后的全部面经，用于上/下一篇）、
 //               urlPrefix（文章 URL 前缀，如 '/interview'）。
 // 输出/结果：渲染面经头部（梯队徽章、公司、面试类型、轮次、发布日期、标题、简介、标签）、
 //            Markdown 正文、上一篇/下一篇导航与右侧目录。
@@ -16,7 +16,7 @@ interface Props {
 }
 
 const { entry, allInterviews, urlPrefix } = Astro.props;
-// 构建期渲染 Markdown 正文并抽取标题供右侧 TOC 使用
+// 构建期（网站打包成静态页面的时候）渲染 Markdown 正文并抽取标题供右侧 TOC 使用
 const { Content, headings } = await render(entry);
 
 // 梯队 -> 展示标签与主题色（如 T0/T1…），未知梯队兜底用灰色
@@ -27,7 +27,7 @@ const currentIndex = allInterviews.findIndex((i) => i.id === entry.id);
 const prevEntry = currentIndex > 0 ? allInterviews[currentIndex - 1] : null;
 const nextEntry = currentIndex < allInterviews.length - 1 ? allInterviews[currentIndex + 1] : null;
 
-// 拼接部署 BASE_URL 前缀，兼容子路径部署
+// 拼接部署 BASE_URL（站点部署的根路径前缀）前缀，兼容子路径部署
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
@@ -94,7 +94,7 @@ const getPath = (path: string) => {
       )}
     </header>
 
-    <!-- 正文：Tailwind Typography(prose) 样式定制的 Markdown 内容 -->
+    <!-- 正文：Tailwind Typography（Tailwind 的排版插件，prose 是它提供的样式类）样式定制的 Markdown 内容 -->
     <!-- Article Body -->
     <div
       class="prose prose-gray dark:prose-invert max-w-none

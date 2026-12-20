@@ -1,6 +1,6 @@
 ---
-// 目的：推理优化模块的文章详情页（路由 /inference/<slug>），为 inference-optimization 分类下每篇教程生成静态页。
-// 数据来源：guides 集合中 category === 'inference-optimization' 的非草稿文章；同分类文章经 flattenChapterOrder
+// 目的：推理优化模块的文章详情页（路由 /inference/<slug>，slug 是 URL 里代表这篇文章的短名），为 inference-optimization 分类下每篇教程生成静态页。
+// 数据来源：guides 集合（Astro 的内容集合，相当于一类文章的目录）中 category === 'inference-optimization' 的非草稿文章；同分类文章经 flattenChapterOrder
 //           按章节顺序展平后传给 GuideContent 用于上/下一篇导航。
 // 输出/结果：复用 Layout + GuideContent 渲染文章，侧边栏只显示当前分类。
 import { type CollectionEntry, getCollection } from 'astro:content';
@@ -32,7 +32,7 @@ const sameCategory = flattenChapterOrder(
 );
 ---
 
-<!-- 页面标题为「文章标题 - AIInfraGuide」，描述取文章 description；GuideContent 负责正文、侧边栏、TOC 与上下篇 -->
+<!-- 页面标题为「文章标题 - AIInfraGuide」，描述取文章 description；GuideContent 负责正文、侧边栏、TOC（文章目录，Table of Contents）与上下篇 -->
 <Layout title={`${guide.data.title} - AIInfraGuide`} description={guide.data.description}>
   <GuideContent
     guide={guide}

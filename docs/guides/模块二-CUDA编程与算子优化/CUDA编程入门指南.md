@@ -69,7 +69,7 @@ nvidia-smi              # 查看 GPU 信息和驱动版本
 CUDA 程序使用 `.cu` 扩展名，用 `nvcc` 编译：
 
 ```bash
-# 目的：掌握 nvcc 的基本编译用法：直接编译、按目标架构生成代码、输出 ptxas 资源使用信息。
+# 目的：掌握 nvcc 的基本编译用法：直接编译、按目标架构生成代码、输出 ptxas（把 PTX 汇编成 SASS 的汇编器）资源使用信息。
 # 预期结果：分别生成可执行文件 hello（sm_80=Ampere/A100，sm_90=Hopper/H100）；
 #          -Xptxas -v 会额外打印每个 kernel 的寄存器数、共享内存字节数与是否发生 spill。
 # 基础编译
@@ -230,7 +230,7 @@ cudaStreamDestroy(stream);
 
 ```cpp
 // 目的：展示锁页主机内存（Pinned Memory）的分配与释放，它是 cudaMemcpyAsync 实现真正异步与高带宽的前提。
-// 预期结果：h_pinned 指向页锁定内存，DMA 可直接访问；用后通过 cudaFreeHost 归还。
+// 预期结果：h_pinned 指向页锁定内存，DMA（不经 CPU、由硬件直接搬数据的通道）可直接访问；用后通过 cudaFreeHost 归还。
 float* h_pinned;
 cudaMallocHost(&h_pinned, size);  // 分配锁页内存，传输速度提升 2-3x
 // ... 使用 ...
@@ -472,7 +472,7 @@ if (threadIdx.x / 32 < someValue) {  // 以 Warp 为粒度分支
 Warp 内线程可以直接交换数据，无需共享内存：
 
 ```cpp
-// 目的：列出常用的 Warp 级原语：寄存器直传的 Shuffle（down / xor 两种模式）与硬件归约指令。
+// 目的：列出常用的 Warp 级原语（硬件直接提供的基础操作）：寄存器直传的 Shuffle（down / xor 两种模式）与硬件归约指令。
 // 预期结果：线程 i 无需经过共享内存即可拿到线程 i+delta 或 i^mask 的值；__reduce_add_sync 一条指令得到 Warp 内 32 个值之和。
 // Warp Shuffle：线程间直接交换寄存器值（mask=0xFFFFFFFF 表示 Warp 内 32 个线程全部参与）
 float val = __shfl_down_sync(0xFFFFFFFF, myVal, delta);
@@ -887,7 +887,7 @@ __global__ void gemmTiled(float* A, float* B, float* C,
 
 ```cpp
 // 目的：展示工程中更常用的做法——直接调用 NVIDIA cuBLAS 完成单精度 GEMM，而非手写 kernel。
-// 预期结果：D_C = alpha * op(A) * op(B) + beta * D_C；注意 cuBLAS 的 C 写法是列主序，所以传入维度顺序为 (N, M, K) 且 B、A 对调。
+// 预期结果：D_C = alpha * op(A) * op(B) + beta * D_C；注意 cuBLAS 的 C 写法是列主序（矩阵按列优先连续存放，和行主序相反），所以传入维度顺序为 (N, M, K) 且 B、A 对调。
 #include <cublas_v2.h>
 
 cublasHandle_t handle;
@@ -924,7 +924,7 @@ __global__ void softmaxNaive(float* input, float* output, int N) {
     __shared__ float smem[256];        // 每个线程把局部结果放进共享内存，供块内归约
     int tid = threadIdx.x;
 
-    // 1. 求 max（Reduce 操作）：grid-stride 方式每个线程扫描一部分元素
+    // 1. 求 max（Reduce 操作）：grid-stride 方式（线程按总线程数的步长跨着扫）每个线程扫描一部分元素
     float maxVal = -FLT_MAX;
     for (int i = tid; i < N; i += blockDim.x) {
         maxVal = fmaxf(maxVal, input[i]);
@@ -1198,7 +1198,7 @@ PyTorch 2.x 引入了 `torch.compile`，可以自动将 PyTorch 代码编译为�
 
 ```python
 # 目的：用 @torch.compile 装饰器把普通 PyTorch 函数编译成融合的 GPU 代码（Dynamo 捕获计算图，Inductor 生成 Triton kernel）。
-# 预期结果：首次调用 fused_gelu 触发编译（耗时较长），后续调用直接执行编译结果，得到与 PyTorch 定义一致的 GELU 近似值。
+# 预期结果：首次调用 fused_gelu 触发编译（耗时较长），后续调用直接执行编译结果，得到与 PyTorch 定义一致的 GELU（一种常用激活函数）近似值。
 import torch
 
 # 解码器块中常见的 tanh 近似 GELU，编译后多个逐元素算子会被融合成一个 kernel，减少 HBM 往返

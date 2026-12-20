@@ -1,12 +1,12 @@
 ---
-// 目的：面试宝典落地页（/interview），把布局与内容渲染委托给 InterviewLanding 组件。
+// 目的：面试宝典落地页（模块的入口首页）（/interview），把布局与内容渲染委托给 InterviewLanding 组件。
 // 输入：urlPrefix='/interview' 用于生成面经文章链接。
-// 输出/结果：带站点标题/描述的面试宝典首页（统计概览、梯队/公司入口、备考建议）。
+// 输出/结果：带站点标题/描述的面试宝典首页（统计概览、梯队（按公司档次分的 T0–T5 组）/公司入口、备考建议）。
 import Layout from '../../layouts/Layout.astro';
 import InterviewLanding from '../../components/InterviewLanding.astro';
 ---
 
-<!-- Layout 负责标题与 SEO 描述，InterviewLanding 自身读取 interview 集合完成分组与渲染 -->
+<!-- Layout 负责标题与 SEO 描述，InterviewLanding 自身读取 interview 集合（Astro 的内容集合，相当于一类文章的目录）完成分组与渲染 -->
 <Layout title="面试宝典 - AIInfraGuide" description="AI Infra 面试真题集锦，覆盖 40+ 家公司的 180+ 场面试">
   <InterviewLanding urlPrefix="/interview" />
 </Layout>

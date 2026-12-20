@@ -1,5 +1,5 @@
-// 目的：Tailwind CSS 配置——声明扫描范围、暗色模式策略、品牌色/字体/排版（typography）扩展与插件。
-// 预期结果：构建时 Tailwind 扫描 src 下的模板与脚本生成工具类；html 带 dark 类时启用暗色变体；
+// 目的：Tailwind CSS（用短类名拼出样式的 CSS 框架）配置——声明扫描范围、暗色模式策略、品牌色/字体/排版（typography）扩展与插件。
+// 预期结果：构建时 Tailwind 扫描 src 下的模板与脚本生成工具类（一小段预设样式的类名，如 flex、text-blue）；html 带 dark 类时启用暗色变体；
 //           正文（prose）使用链接色、无衬线/等宽字体和自定义行内代码样式。
 import defaultTheme from 'tailwindcss/defaultTheme';
 import typography from '@tailwindcss/typography';
@@ -20,7 +20,7 @@ export default {
           cyan: '#5ac8fa',
         },
       },
-      // 字体栈扩展：界面优先 Inter/系统字体，代码块优先 JetBrains Mono，并回退到 Tailwind 默认字体。
+      // 字体栈（font stack，按顺序依次回退的字体列表）扩展：界面优先 Inter/系统字体，代码块优先 JetBrains Mono，并回退到 Tailwind 默认字体。
       fontFamily: {
         sans: [
           'Inter',
@@ -31,7 +31,7 @@ export default {
         ],
         mono: ['JetBrains Mono', ...defaultTheme.fontFamily.mono],
       },
-      // @tailwindcss/typography 的 prose 样式定制：亮色（DEFAULT）与暗色（invert）两套。
+      // @tailwindcss/typography 的 prose 样式定制（prose 类给文章正文提供一套排版样式）：亮色（DEFAULT）与暗色（invert）两套。
       typography: (theme) => ({
         DEFAULT: {
           css: {

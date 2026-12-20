@@ -281,7 +281,7 @@ for x_batch, y_batch in loader:
 但如果每个小批次的 loss 都是 **8 条样本的平均损失**，我们要的就是四批梯度的**平均值 5**，而不是总和 20。所以每次先把 loss 除以 4 再反传：`.grad` 依次累加 `0.5`、`1`、`1.5`、`2`，最后正好得到 `5`。
 
 ```python
-# 目的：用梯度累积在有限显存下模拟大 batch——4 个 micro-batch 累积梯度后才更新一次参数
+# 目的：用梯度累积在有限显存下模拟大 batch——4 个 micro-batch（把大 batch 拆成的几个小批次）累积梯度后才更新一次参数
 # 预期结果：loss 先除以 4 再反传，.grad 中累积的是 4 批梯度的平均，效果等价于一次用 4×8=32 条样本更新
 # micro_batches 恰好包含 4 个小批次，每批 8 条样本
 optimizer.zero_grad(set_to_none=True)  # 整组开始前，清一次
@@ -311,7 +311,7 @@ x_train = torch.tensor([1.0, 2.0, 3.0, 4.0])
 y_train = torch.tensor([3.0, 5.0, 7.0, 9.0])
 
 for epoch in range(100):
-    loss = ((w * x_train + b - y_train) ** 2).mean()  # MSE 损失，标量，可直接 backward
+    loss = ((w * x_train + b - y_train) ** 2).mean()  # MSE（均方误差，预测与真实值之差的平方取平均）损失，标量，可直接 backward
     loss.backward()                                    # 计算 dloss/dw、dloss/db 并累加到 .grad
     with torch.no_grad():          # 改参数本身不该建图，否则会把更新也记进计算图
         w -= 0.01 * w.grad         # 学习率 0.01，沿负梯度方向更新参数
@@ -397,11 +397,11 @@ print(model.state_dict().keys())       # odict_keys(['weight', 'bias'])
 
 ```python
 # 目的：认识大模型中最常用的四个基础层：Linear / Embedding / LayerNorm / Dropout
-# 预期结果：创建各层并验证形状，如 Embedding 将 2 个 token id 映射为 [2, 768] 的稠密向量
+# 预期结果：创建各层并验证形状，如 Embedding 将 2 个 token id（词表里的编号）映射为 [2, 768] 的稠密向量
 import torch
 import torch.nn as nn
 
-# nn.Linear：大模型中用最多的层（Attention Q/K/V 投影、FFN）
+# nn.Linear：大模型中用最多的层（Attention Q/K/V 投影、FFN——前馈网络，Transformer 里的全连接子层）
 linear = nn.Linear(512, 256)
 
 # nn.Embedding：将 token id 映射为稠密向量（大模型第一层）
@@ -429,7 +429,7 @@ dropout = nn.Dropout(p=0.1)
 **结论**：把层拼起来就是模型，参数量可以逐层手算——这个算法就是第 5 章估显存的起点。
 
 ```python
-# 目的：组合两个 Linear + ReLU + Dropout 构建两层 MLP，并手算参数量
+# 目的：组合两个 Linear + ReLU + Dropout 构建两层 MLP（多层感知机，多个全连接层堆起来的小神经网络），并手算参数量
 # 预期结果：参数量 203,530（784×256+256 加上 256×10+10），输入 [64, 784] 输出 [64, 10]
 class TwoLayerMLP(nn.Module):
     def __init__(self, input_dim, hidden_dim, output_dim, dropout=0.1):
@@ -597,7 +597,7 @@ def save_checkpoint(path, epoch, model, optimizer, scheduler, best_acc):
         "optimizer": optimizer.state_dict(),
         "scheduler": scheduler.state_dict(),
         "best_acc": best_acc,
-        "rng_cpu": torch.get_rng_state(),                 # 保存 RNG 状态，续训时数据打乱/dropout 可复现
+        "rng_cpu": torch.get_rng_state(),                 # 保存 RNG（随机数生成器）状态，续训时数据打乱/dropout 可复现
         "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
     }
     tmp = path + ".tmp"
@@ -674,7 +674,7 @@ def main():
 
     # 模型 / 优化器 / 调度器
     model = MLP().to(device)
-    criterion = nn.CrossEntropyLoss()              # 内部含 log_softmax，输入应为 raw logits
+    criterion = nn.CrossEntropyLoss()              # 内部含 log_softmax，输入应为 raw logits（模型输出的未归一化原始分数）
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
@@ -984,7 +984,7 @@ criterion = nn.CrossEntropyLoss()
 data = torch.randn(128, 1024, device=device)
 labels = torch.randint(0, 10, (128,), device=device)
 
-# warmup（避免首次调用的初始化开销：cuDNN 选算法、显存池扩容等）
+# warmup（避免首次调用的初始化开销：cuDNN（NVIDIA 的深度学习加速库）选算法、显存池扩容等）
 for _ in range(3):
     criterion(model(data), labels).backward()
     optimizer.step(); optimizer.zero_grad()

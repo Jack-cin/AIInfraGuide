@@ -1,5 +1,5 @@
 // 目的：模块元数据配置——为学习指南的各分类提供中文标题、简介、主题色、学习建议、
-//       前置要求与站外延伸资源；以及分类 slug 到 URL 路由前缀的映射。
+//       前置要求与站外延伸资源；以及分类 slug（URL 里用的英文短标识）到 URL 路由前缀的映射。
 // 预期结果：页面组件按 CategorySlug 读取 MODULE_METADATA 渲染模块介绍卡片/侧栏头部；
 //           通过 CATEGORY_URL_PREFIX 将分类映射为 /prerequisites、/cuda 等路由前缀。
 import type { CategorySlug } from './categories';
@@ -32,9 +32,9 @@ export interface ModuleMeta {
   resources?: ModuleResource[];
 }
 
-// 模块元数据表：Partial 表示并非每个分类都有（learning-path / performance-analysis 等暂未配置）。
+// 模块元数据表：Partial（TypeScript 工具类型，表示每个键都可缺省）表示并非每个分类都有（learning-path / performance-analysis 等暂未配置）。
 export const MODULE_METADATA: Partial<Record<CategorySlug, ModuleMeta>> = {
-  // 模块一：前置知识（GPU 架构、编程语言、数学、Transformer、PyTorch、集合通信）。
+  // 模块一：前置知识（GPU 架构、编程语言、数学、Transformer、PyTorch、集合通信（多张卡之间互相收发数据））。
   prerequisites: {
     title: '模块一：前置知识',
     description:

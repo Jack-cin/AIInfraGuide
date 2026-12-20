@@ -1,12 +1,12 @@
 ---
-// 目的：CUDA 模块落地页（/cuda），把布局与模块渲染委托给 ModuleLanding 组件。
+// 目的：CUDA 模块落地页（模块首页，/cuda），把布局与模块渲染委托给 ModuleLanding 组件。
 // 输入：category='cuda-optimization' 决定读取哪类教程与模块元数据；urlPrefix='/cuda' 决定文章链接前缀。
 // 输出/结果：带站点标题/描述的 CUDA 编程与算子优化模块首页。
 import Layout from '../../layouts/Layout.astro';
 import ModuleLanding from '../../components/ModuleLanding.astro';
 ---
 
-<!-- Layout 提供标题与 SEO 描述，ModuleLanding 根据分类自动生成 Hero、章节目录、延伸资源与学习建议 -->
+<!-- Layout 提供标题与 SEO（搜索引擎优化，让页面更容易被搜到）描述，ModuleLanding 根据分类自动生成 Hero（页面顶部的大横幅主视觉区）、章节目录、延伸资源与学习建议 -->
 <Layout title="CUDA 编程与算子优化 - AIInfraGuide" description="CUDA 编程模型、经典算子实现与性能优化技术">
   <ModuleLanding category="cuda-optimization" urlPrefix="/cuda" />
 </Layout>

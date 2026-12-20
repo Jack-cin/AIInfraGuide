@@ -1,9 +1,9 @@
 ---
 // 目的：单个学习模块（如 /cuda、/inference）的落地页，汇总该分类的介绍、章节目录、延伸资源与学习建议。
-// 输入（Props）：category（分类 slug）、urlPrefix（该模块文章 URL 前缀）。
+// 输入（Props，组件调用方传进来的参数）：category（分类 slug，URL 里用的短英文标识）、urlPrefix（该模块文章 URL 前缀）。
 // 数据来源：GUIDE_CATEGORIES（分类元数据）、MODULE_METADATA（模块标题/描述/资源/建议）、
 //           guides 集合中该分类非草稿文章（按 order 排序后 groupByChapter 分章）。
-// 输出/结果：Hero（图标标签、统计、标题、描述、开始学习按钮）、章节目录卡片、延伸资源链接、学习建议。
+// 输出/结果：Hero（页面顶部的大横幅主视觉区：图标标签、统计、标题、描述、开始学习按钮）、章节目录卡片、延伸资源链接、学习建议。
 import { getCollection } from 'astro:content';
 import GuideSidebar from './GuideSidebar.astro';
 import { GUIDE_CATEGORIES, type CategorySlug } from '../utils/categories';
@@ -28,7 +28,7 @@ const { chapters, ungrouped } = groupByChapter(sorted);
 
 const totalArticles = sorted.length;
 
-// 拼接 BASE_URL 前缀
+// 拼接 BASE_URL（站点部署的基础路径前缀，子目录部署时 URL 会多一段）前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
@@ -39,7 +39,7 @@ const firstGuide = sorted[0];
 const startHref = firstGuide ? getPath(`${urlPrefix}/${firstGuide.id}`) : '#';
 ---
 
-<!-- 布局与文章页一致：左侧仅显示当前分类的 GuideSidebar，中间内容，右侧留空 aside 保持栏宽 -->
+<!-- 布局与文章页一致：左侧仅显示当前分类的 GuideSidebar，中间内容，右侧留空 aside（侧边栏区域）保持栏宽 -->
 <div class="max-w-[1800px] mx-auto px-6 lg:pl-3 py-12 flex gap-8 xl:gap-10">
   <!-- Left Sidebar -->
   <aside class="hidden lg:block">
@@ -171,7 +171,7 @@ const startHref = firstGuide ? getPath(`${urlPrefix}/${firstGuide.id}`) : '#';
     </div>
 
     {/* External Resources */}
-    <!-- 延伸资源：来自 MODULE_METADATA[category].resources，外链新窗口打开（noopener noreferrer 防钓鱼） -->
+    <!-- 延伸资源：来自 MODULE_METADATA[category].resources，外链新窗口打开（noopener noreferrer，让新窗口拿不到原页面的引用，防钓鱼） -->
     {meta?.resources && meta.resources.length > 0 && (
       <div class="mb-12">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white mb-6">延伸资源</h2>

@@ -1,9 +1,9 @@
 ---
-// 目的：全站基础布局（HTML 骨架 + 全局导航 + 页脚 + 通用客户端脚本），所有页面通过 <slot /> 注入正文。
-// 输入（Props）：title（页面标题，含默认值）、description（SEO/社交分享描述，含默认值）。
+// 目的：全站基础布局（HTML 骨架 + 全局导航 + 页脚 + 通用客户端脚本），所有页面通过 <slot />（子页面内容插入的占位口）注入正文。
+// 输入（Props，组件调用方传进来的参数）：title（页面标题，含默认值）、description（SEO 与社交分享描述，含默认值；SEO 即搜索引擎优化，让页面更容易被搜到）。
 // 数据来源：构建期读取 guides 集合，为导航模块计算「第一篇文章」链接；字体与全局样式在此引入。
 // 输出/结果：完整 <html> 文档，挂载 ThemeToggle、Search、CopyButton，并初始化阅读进度条、回到顶部、
-//           移动端抽屉菜单、深色模式首屏防闪烁与 Mermaid 图表渲染。
+//           移动端抽屉菜单（从屏幕边缘滑出的面板）、深色模式首屏防闪烁与 Mermaid 图表渲染。
 // 引入字体（Inter 多字重 + JetBrains Mono 代码字体）与全局样式表
 import '@fontsource/inter';
 import '@fontsource/inter/500.css';
@@ -28,10 +28,10 @@ const {
   description = '深入理解 AI Infra 的核心全栈技术：CUDA算子优化、分布式训练、推理优化、性能分析',
 } = Astro.props;
 
-// 规范链接（用于 <link rel="canonical"> 和 og:url），由站点域 + 当前 pathname 拼成
+// 规范链接（用于 <link rel="canonical"> 和 og:url，告诉搜索引擎本页的正式地址），由站点域 + 当前 pathname 拼成
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 
-// 拼接部署 BASE_URL 前缀（兼容 GitHub Pages 等子路径部署）
+// 拼接部署 BASE_URL（站点部署的基础路径前缀，子目录部署时 URL 会多一段）前缀（兼容 GitHub Pages 等子路径部署）
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
@@ -47,7 +47,7 @@ const getFirstGuideUrl = (category: string, urlPrefix: string) => {
   return first ? getPath(`${urlPrefix}/${first.id}`) : getPath('/');
 };
 
-// 桌面/移动端主导航的四个知识模块：label 展示名、prefix 用于路径匹配高亮、url 为模块落地页
+// 桌面/移动端主导航的四个知识模块：label 展示名、prefix 用于路径匹配高亮、url 为模块落地页（模块首页）
 const navModules = [
   { label: '前置知识', prefix: '/prerequisites', url: getPath('/prerequisites') },
   { label: 'CUDA编程', prefix: '/cuda', url: getPath('/cuda') },
@@ -83,7 +83,7 @@ const mobileNavLinkClass = (prefix: string) =>
 ---
 
 <!doctype html>
-<!-- html 默认加 scroll-smooth 让锚点跳转平滑滚动；dark 类由下方内联脚本在首帧前设置 -->
+<!-- html 默认加 scroll-smooth 让锚点（页面内 #xxx 跳转位置）跳转平滑滚动；dark 类由下方内联脚本在首帧前设置 -->
 <html lang="zh-CN" class="scroll-smooth">
   <head>
     <!-- 基础元信息：字符集、描述、视口、站点图标、canonical、生成器与页面标题 -->
@@ -116,7 +116,7 @@ const mobileNavLinkClass = (prefix: string) =>
     <!-- 浏览器地址栏主题色 -->
     <meta name="theme-color" content="#007aff" />
 
-    <!-- 首屏防闪烁脚本（is:inline 保证原样内联、同步执行）：在 CSS/正文绘制前根据 localStorage 或系统偏好
+    <!-- 首屏防闪烁脚本（is:inline：让脚本原样内联、不被打包处理，保证同步执行）：在 CSS/正文绘制前根据 localStorage（浏览器本地键值存储）或系统偏好
          给 <html> 添加或移除 dark 类，主题逻辑与 ThemeToggle.astro 保持一致 -->
     <script is:inline>
       if (
@@ -132,7 +132,7 @@ const mobileNavLinkClass = (prefix: string) =>
 
   <!-- body：浅色 #fafafa / 深色 #0a0a0a 背景，纵向 flex 使页脚贴底（main 占 flex-1） -->
   <body class="bg-[#fafafa] dark:bg-[#0a0a0a] text-gray-900 dark:text-gray-100 min-h-screen flex flex-col font-sans transition-colors duration-300">
-    <!-- 无障碍「跳到主要内容」链接：平时 sr-only 隐藏，键盘聚焦时出现在左上角 -->
+    <!-- 无障碍（让读屏软件、键盘用户也能正常使用）「跳到主要内容」链接：平时 sr-only（只给屏幕阅读器读、视觉上隐藏）隐藏，键盘聚焦时出现在左上角 -->
     <!-- Skip to content (accessibility) -->
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[#007aff] focus:text-white focus:rounded-lg focus:text-sm focus:font-medium">
       跳到主要内容
@@ -253,7 +253,7 @@ const mobileNavLinkClass = (prefix: string) =>
         </nav>
       </div>
 
-      <!-- 移动端菜单遮罩：默认透明且不接收指针事件，抽屉打开时由脚本切换为可见可点击，点击可关闭 -->
+      <!-- 移动端菜单遮罩：默认透明且不接收指针事件（鼠标/触摸的点击响应），抽屉打开时由脚本切换为可见可点击，点击可关闭 -->
       <!-- Mobile Menu Overlay -->
       <div
         id="mobile-menu-overlay"
@@ -372,7 +372,7 @@ const mobileNavLinkClass = (prefix: string) =>
       let lastScrollY = 0;
       window.addEventListener('scroll', () => {
         const winScroll = document.body.scrollTop || document.documentElement.scrollTop;
-        // 可滚动总高度 = 文档总高 - 视口高度；为 0（短页面）时进度记 0 避免除零
+        // 可滚动总高度 = 文档总高 - 视口（浏览器里看得见的那块区域）高度；为 0（短页面）时进度记 0 避免除零
         const height = document.documentElement.scrollHeight - document.documentElement.clientHeight;
         const scrolled = height > 0 ? (winScroll / height) * 100 : 0;
         if (progressBar) progressBar.style.width = scrolled + '%';
@@ -406,7 +406,7 @@ const mobileNavLinkClass = (prefix: string) =>
 
       // Mobile menu
       // 移动端抽屉菜单：通过切换 translate-x/full 与遮罩 opacity 实现滑入滑出，
-      // 打开时锁定 body 滚动并切换汉堡图标为关闭图标
+      // 打开时锁定 body 滚动并切换汉堡图标（三条横线组成的菜单按钮）为关闭图标
       const mobileMenuBtn = document.getElementById('mobile-menu-btn');
       const mobileMenuClose = document.getElementById('mobile-menu-close');
       const mobileMenu = document.getElementById('mobile-menu');
@@ -443,13 +443,13 @@ const mobileNavLinkClass = (prefix: string) =>
     <Search />
     <CopyButton />
 
-    <!-- Mermaid 图表渲染：动态从 CDN 引入 mermaid ESM，并把 Markdown 中的 mermaid 代码块替换为 .mermaid 容器后渲染为 SVG -->
+    <!-- Mermaid（用文字描述就能画图的图表工具）图表渲染：动态从 CDN（内容分发网络，从公共服务器加载脚本）引入 mermaid ESM（浏览器原生模块格式），并把 Markdown 中的 mermaid 代码块替换为 .mermaid 容器后渲染为 SVG（矢量图格式，放大不糊） -->
     <!-- Mermaid diagram rendering -->
     <script type="module">
       import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
 
-      // 初始化 mermaid：按当前深浅色选择主题，将 Shiki 输出的 mermaid 代码块转为 <div class="mermaid">，
-      // 执行渲染后在 astro:after-swap（View Transitions 换页）时也会重新运行
+      // 初始化 mermaid：按当前深浅色选择主题，将 Shiki（Astro 内置的代码语法高亮库）输出的 mermaid 代码块转为 <div class="mermaid">，
+      // 执行渲染后在 astro:after-swap（View Transitions 换页，即页面切换时平滑过渡的机制）时也会重新运行
       function initMermaid() {
         const isDark = document.documentElement.classList.contains('dark');
         mermaid.initialize({

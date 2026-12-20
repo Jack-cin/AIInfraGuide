@@ -4,7 +4,7 @@
 // 输出/结果：静态路线图页面：写在前面/最新动态提示框、模块章节卡片（自动编号）、更新节奏说明与返回关于页链接。
 import Layout from '../../layouts/Layout.astro';
 
-// 拼接部署 BASE_URL 前缀
+// 拼接部署 BASE_URL（站点部署的基础路径前缀）前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
@@ -72,7 +72,7 @@ const modules = [
 ];
 ---
 
-<!-- 页面主体：面包屑 + 标题 + prose 排版的说明区块 + 动态生成的模块卡片 + 更新节奏 + 返回链接 -->
+<!-- 页面主体：面包屑（显示当前页面在站点层级中位置的导航路径） + 标题 + prose（统一的排版样式类）排版的说明区块 + 动态生成的模块卡片 + 更新节奏 + 返回链接 -->
 <Layout title="教程更新计划 - AIInfraGuide" description="AIInfraGuide 本站教程的更新计划与进度安排">
   <article class="py-24 max-w-3xl mx-auto px-6">
     <!-- 面包屑导航：关于 / 教程更新计划，上一级可点击返回 /about -->
@@ -98,7 +98,7 @@ const modules = [
         prose-a:text-[#007aff] dark:prose-a:text-[#0a84ff] prose-a:no-underline hover:prose-a:underline
         prose-hr:border-gray-200 dark:prose-hr:border-white/10"
     >
-      <!-- 写在前面：not-prose 脱离 prose 样式，用蓝色提示框展示作者说明与 Star/反馈引导 -->
+      <!-- 写在前面：not-prose（这个类让内容脱离 prose 排版样式），用蓝色提示框展示作者说明与 Star/反馈引导 -->
       <!-- 写在前面 -->
       <div class="not-prose mb-10 p-6 rounded-xl bg-blue-50/80 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-800/20">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">

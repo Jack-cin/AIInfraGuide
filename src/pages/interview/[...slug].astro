@@ -1,8 +1,8 @@
 ---
-// 目的：面试宝典文章详情页（路由 /interview/<slug>），为 interview 集合每篇已发布面经生成静态页。
-// 数据来源：interview 集合（过滤 draft）；全部面经经 flattenCompanyOrder 按「梯队->公司->顺序」展平，
+// 目的：面试宝典文章详情页（路由 /interview/<slug>，slug 是 URL 里代表这篇文章的短名），为 interview 集合每篇已发布面经生成静态页。
+// 数据来源：interview 集合（Astro 的内容集合，相当于一类文章的目录；只取非草稿项）；全部面经经 flattenCompanyOrder 按「梯队（按公司档次分的 T0–T5 组）->公司->顺序」展平，
 //           供 InterviewContent 计算上一篇/下一篇。
-// 输出/结果：复用 Layout + InterviewContent 渲染面经正文、公司侧边栏、TOC 与上下篇导航。
+// 输出/结果：复用 Layout + InterviewContent 渲染面经正文、公司侧边栏、TOC（文章目录，Table of Contents）与上下篇导航。
 import { type CollectionEntry, getCollection } from 'astro:content';
 import Layout from '../../layouts/Layout.astro';
 import InterviewContent from '../../components/InterviewContent.astro';

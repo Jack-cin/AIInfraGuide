@@ -1,7 +1,7 @@
 ---
 // 目的：导航栏中的深/浅色主题切换按钮。
-// 状态约定：<html> 上是否存在 dark 类决定当前主题；localStorage 的 'color-theme' 持久化用户选择
-// （'dark' | 'light'），未设置时跟随系统 prefers-color-scheme。
+// 状态约定：<html> 上是否存在 dark 类决定当前主题；localStorage（浏览器本地键值存储，关掉页面也还在）的 'color-theme' 持久化用户选择
+// （'dark' | 'light'），未设置时跟随系统 prefers-color-scheme（操作系统的深色/浅色偏好）。
 // 输出/结果：按钮内两个 SVG（太阳/月亮）二选一显示，点击后切换 html.dark 并写入 localStorage。
 ---
 

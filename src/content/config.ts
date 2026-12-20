@@ -1,4 +1,4 @@
-// 目的：定义 Astro 内容集合（guides / posts / interview）的数据来源与 frontmatter schema，
+// 目的：定义 Astro 内容集合（guides / posts / interview）的数据来源与 frontmatter（Markdown 开头 --- 之间的元数据区） schema（规定字段名和类型的校验规则），
 //       Astro 构建时据此校验每篇 Markdown 的元数据，字段不合法会让构建报错。
 // 预期结果：`getCollection('guides' | 'posts' | 'interview')` 返回带类型与默认值的条目集合。
 import { defineCollection, z } from 'astro:content';
@@ -6,14 +6,14 @@ import { glob } from 'astro/loaders';
 
 // guides 集合：学习指南/课程正文，存放于 docs/guides/**/*.md。
 const guides = defineCollection({
-  // glob loader 扫描 base 目录下所有 Markdown 文件作为集合条目。
+  // glob loader（按通配符批量扫描文件的加载器）扫描 base 目录下所有 Markdown 文件作为集合条目。
   loader: glob({ pattern: '**/*.md', base: './docs/guides' }),
   schema: z.object({
     title: z.string(), // 文章标题
-    description: z.string(), // 摘要，用于列表卡片与 SEO
+    description: z.string(), // 摘要，用于列表卡片与 SEO（搜索引擎优化，让页面更容易被搜到）
     pubDate: z.coerce.date(), // 发布日期（字符串会被强制转换为 Date）
     updatedDate: z.coerce.date().optional(), // 可选更新日期
-    // 所属大类 slug，必须是预设枚举之一（与 src/utils/categories.ts 的键保持对应）
+    // 所属大类 slug（URL 里用的短英文标识），必须是预设枚举（enum，只能从固定的几个值里选）之一（与 src/utils/categories.ts 的键保持对应）
     category: z.enum([
       'learning-path',
       'prerequisites',

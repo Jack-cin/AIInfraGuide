@@ -1,7 +1,12 @@
 ---
+// 目的：博客文章详情页（动态路由 /blog/<slug>），在构建期为每篇已发布 post 生成静态页面。
+// 数据来源：posts 集合（过滤 draft）；若 post.data.ref 指向 guides 集合某条目，则复用该教程的内容渲染
+//           （用于「更新日志」等需要复用长文内容的博客）；上一篇/下一篇按发布日期倒序相邻计算。
+// 输出/结果：带标签、标题、日期、封面图、摘要引用、正文、上下篇导航的博客文章页。
 import { type CollectionEntry, getCollection, getEntry, render } from 'astro:content';
 import Layout from '../../layouts/Layout.astro';
 
+// 静态路径生成：收集所有非草稿 post，每条以 post.id 作为 slug 参数并把条目本身作为 props 传给页面
 export async function getStaticPaths() {
   const posts = await getCollection('posts', ({ data }) => !data.draft);
   return posts.map((post) => ({
@@ -15,6 +20,9 @@ type Props = CollectionEntry<'posts'>;
 const post = Astro.props;
 
 // 如果 post 有 ref 字段，从 guides 集合获取内容渲染
+// 三种情况：1) 有 ref 且找到对应 guide -> 渲染 guide 内容并取 guide 的 headings；
+//           2) 有 ref 但 guide 不存在 -> 回退渲染 post 自身；
+//           3) 无 ref -> 直接渲染 post 自身内容。
 let Content: any;
 let headings: any[] = [];
 if (post.data.ref) {
@@ -32,6 +40,7 @@ if (post.data.ref) {
   Content = rendered.Content;
 }
 
+// 按 pubDate 倒序排列全部已发布文章（最新在前），当前文章的「上一篇」是更早的一篇、「下一篇」是更新的一篇
 // Get prev/next posts by pubDate
 const allPosts = await getCollection('posts', ({ data }) => !data.draft);
 const sorted = allPosts.sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
@@ -39,14 +48,17 @@ const currentIndex = sorted.findIndex((p) => p.id === post.id);
 const prevPost = currentIndex < sorted.length - 1 ? sorted[currentIndex + 1] : null;
 const nextPost = currentIndex > 0 ? sorted[currentIndex - 1] : null;
 
+// 拼接部署 BASE_URL 前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 ---
 
+<!-- 博客文章采用单栏窄版（max-w-3xl）居中排版；标题(title)带站点后缀，description 传给 SEO 元信息 -->
 <Layout title={`${post.data.title} - AIInfraGuide`} description={post.data.description}>
   <article class="py-24 max-w-3xl mx-auto px-6">
+    <!-- 文章头部：标签胶囊、大标题、发布日期与可选更新日期、可选封面图、带左侧蓝条的摘要引用 -->
     <div class="mb-12 text-center">
       <div class="mb-6 flex gap-2 justify-center flex-wrap">
         {post.data.tags.map((tag) => (
@@ -86,6 +98,7 @@ const getPath = (path: string) => {
       </p>
     </div>
 
+    <!-- 正文：prose 排版 + 深色代码块底色 (#1e1e1e) 与边框圆角定制 -->
     <div
       class="prose prose-gray dark:prose-invert max-w-none
         prose-headings:font-bold prose-headings:text-gray-900 dark:prose-headings:text-white
@@ -100,6 +113,7 @@ const getPath = (path: string) => {
       <Content />
     </div>
 
+    <!-- 上一篇/下一篇：两列网格，链接指向 /blog/<id>，缺失侧用空 <div /> 占位 -->
     <!-- Prev/Next Navigation -->
     <nav class="mt-16 pt-8 border-t border-gray-200 dark:border-white/[0.06] grid grid-cols-2 gap-4">
       {prevPost ? (

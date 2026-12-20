@@ -1,11 +1,16 @@
 ---
+// 目的：教程更新计划页（/about/roadmap），向读者说明教程规划、更新节奏与获取渠道。
+// 数据来源：页面内静态定义 modules（4 大模块及其章节标题、主题色）。
+// 输出/结果：静态路线图页面：写在前面/最新动态提示框、模块章节卡片（自动编号）、更新节奏说明与返回关于页链接。
 import Layout from '../../layouts/Layout.astro';
 
+// 拼接部署 BASE_URL 前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
+// 四大模块的更新计划：name 模块名、color 主题色、chapters 章节标题数组（渲染时按索引自动编号）
 const modules = [
   {
     name: '模块一：前置知识',
@@ -67,8 +72,10 @@ const modules = [
 ];
 ---
 
+<!-- 页面主体：面包屑 + 标题 + prose 排版的说明区块 + 动态生成的模块卡片 + 更新节奏 + 返回链接 -->
 <Layout title="教程更新计划 - AIInfraGuide" description="AIInfraGuide 本站教程的更新计划与进度安排">
   <article class="py-24 max-w-3xl mx-auto px-6">
+    <!-- 面包屑导航：关于 / 教程更新计划，上一级可点击返回 /about -->
     <!-- Breadcrumb -->
     <nav class="mb-8 text-sm text-gray-400 dark:text-gray-500">
       <a href={getPath('/about')} class="hover:text-[#007aff] dark:hover:text-[#0a84ff] transition-colors">关于</a>
@@ -91,6 +98,7 @@ const modules = [
         prose-a:text-[#007aff] dark:prose-a:text-[#0a84ff] prose-a:no-underline hover:prose-a:underline
         prose-hr:border-gray-200 dark:prose-hr:border-white/10"
     >
+      <!-- 写在前面：not-prose 脱离 prose 样式，用蓝色提示框展示作者说明与 Star/反馈引导 -->
       <!-- 写在前面 -->
       <div class="not-prose mb-10 p-6 rounded-xl bg-blue-50/80 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-800/20">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
@@ -110,6 +118,7 @@ const modules = [
         </p>
       </div>
 
+      <!-- 最新动态：绿色提示框，引导读者通过知乎/公众号第一时间获取更新 -->
       <!-- 最新动态 -->
       <div class="not-prose mb-10 p-6 rounded-xl bg-emerald-50/80 dark:bg-emerald-900/10 border border-emerald-100 dark:border-emerald-800/20">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
@@ -127,6 +136,7 @@ const modules = [
       <p>本站教程共分为 <strong>4 个模块</strong>，覆盖从前置基础到推理优化的完整 AI Infra 技术栈。以下是各模块的章节规划和更新安排：</p>
     </div>
 
+    <!-- 模块卡片：遍历 modules，每张卡片头部用模块主题色浅底 + 圆点 + 名称 + 章节数，列表逐章显示序号与标题 -->
     <!-- Module Cards -->
     <div class="mt-8 space-y-6">
       {modules.map((mod, i) => (
@@ -150,6 +160,7 @@ const modules = [
       ))}
     </div>
 
+    <!-- 更新频率/顺序/质量/反馈驱动等文字说明 -->
     <!-- 更新节奏 -->
     <div class="mt-12 prose prose-gray dark:prose-invert prose-lg max-w-none
       prose-headings:font-bold prose-headings:text-gray-900 dark:prose-headings:text-white
@@ -163,6 +174,7 @@ const modules = [
       </ul>
     </div>
 
+    <!-- 页尾导航：返回作者介绍页 -->
     <!-- Navigation -->
     <div class="mt-16 pt-8 border-t border-gray-200 dark:border-white/[0.06] flex justify-start">
       <a

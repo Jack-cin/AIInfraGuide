@@ -1,12 +1,16 @@
 ---
+// 目的：站点 404「页面未找到」错误页，由 Astro 在构建时输出为 404.html 供静态托管平台使用。
+// 输出/结果：复用 Layout 外壳，展示大号 404 字样、提示文案与「返回首页」按钮链接。
 import Layout from '../layouts/Layout.astro';
 
+// 拼接部署 BASE_URL 前缀，保证子路径部署时首页链接正确
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 ---
 
+<!-- 自定义标题传入 Layout；页面主体为居中的错误提示区块 -->
 <Layout title="404 - 页面未找到">
   <section class="py-32 text-center">
     <div class="max-w-lg mx-auto px-6">

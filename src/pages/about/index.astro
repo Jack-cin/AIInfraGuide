@@ -1,13 +1,19 @@
 ---
+// 目的：作者介绍页（/about），展示作者身份、专长标签、个人经历、社交联系方式与二维码。
+// 数据来源：页面内静态定义 expertise（专长标签）与 contacts（公众号/知乎/小红书，含内联 SVG 图标路径与配色）。
+// 输出/结果：纯静态展示页，所有联系卡片外链新窗口打开。
 import Layout from '../../layouts/Layout.astro';
 
+// 拼接部署 BASE_URL 前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
+// 作者专长标签列表，渲染为 Hero 下方的圆角胶囊标签
 const expertise = ['分布式训练', '推理优化', '算子优化', 'CPU+GPU异构优化', 'CUDA', 'HPC'];
 
+// 社交联系方式配置：label 展示平台名、value 账号名、href 跳转地址、accent/bg 主题文字/背景色类、icon 内联 SVG path
 const contacts = [
   {
     label: '公众号',
@@ -36,8 +42,10 @@ const contacts = [
 ];
 ---
 
+<!-- 页面根容器：overflow-hidden 防止背景光斑溢出产生横向滚动条 -->
 <Layout title="关于 - AIInfraGuide" description="关于 AIInfraGuide 作者草帽路飞">
   <div class="relative overflow-hidden">
+    <!-- 背景装饰：两团大尺寸、高模糊的蓝色/紫色径向光斑，-z-10 置于内容下方且 pointer-events-none 不拦截交互 -->
     <!-- Background effects -->
     <div class="absolute inset-0 pointer-events-none -z-10">
       <div class="absolute top-0 left-1/4 w-[500px] h-[500px] bg-blue-500/[0.07] dark:bg-blue-500/[0.10] rounded-full blur-[120px]"></div>
@@ -45,6 +53,7 @@ const contacts = [
     </div>
 
     <article class="py-24 max-w-3xl mx-auto px-6">
+      <!-- 身份头部：头像、姓名、头衔与 expertise 标签列表 -->
       <!-- Hero / identity -->
       <header class="mb-16 text-center">
         <div class="inline-flex items-center justify-center w-24 h-24 mb-6 rounded-2xl overflow-hidden shadow-lg shadow-blue-500/20 ring-1 ring-gray-200/60 dark:ring-white/10">
@@ -71,6 +80,7 @@ const contacts = [
         </div>
       </header>
 
+      <!-- 关于我：静态个人经历介绍段落 -->
       <!-- About section -->
       <section class="mb-16">
         <h2 class="flex items-center gap-2.5 text-xl font-bold text-gray-900 dark:text-white mb-6">
@@ -93,6 +103,7 @@ const contacts = [
         </div>
       </section>
 
+      <!-- 联系方式：三列卡片网格，遍历 contacts；有 href 渲染为 <a> 外链卡片，否则渲染为静态 <div> -->
       <!-- Contact section -->
       <section class="mb-16">
         <h2 class="flex items-center gap-2.5 text-xl font-bold text-gray-900 dark:text-white mb-6">
@@ -136,6 +147,7 @@ const contacts = [
           })}
         </div>
 
+        <!-- 微信交流群二维码卡片：图片托管在 GitHub Pages 绝对地址上，lazy 懒加载 -->
         <!-- WeChat group QR -->
         <div class="mt-8 flex flex-col sm:flex-row items-center gap-6 p-6 rounded-2xl border border-gray-200 dark:border-white/[0.06] bg-gradient-to-br from-gray-50/80 to-white dark:from-white/[0.04] dark:to-white/[0.01]">
           <img
@@ -154,6 +166,7 @@ const contacts = [
           </div>
         </div>
 
+        <!-- 作者个人微信二维码卡片：图片来自站点静态资源目录（带 BASE_URL 前缀） -->
         <!-- Personal WeChat QR -->
         <div class="mt-6 flex flex-col sm:flex-row items-center gap-6 p-6 rounded-2xl border border-gray-200 dark:border-white/[0.06] bg-gradient-to-br from-gray-50/80 to-white dark:from-white/[0.04] dark:to-white/[0.01]">
           <img
@@ -173,6 +186,7 @@ const contacts = [
         </div>
       </section>
 
+      <!-- 页尾导航：跳转到「教程更新计划」子页面 -->
       <!-- Navigation -->
       <div class="pt-8 border-t border-gray-200 dark:border-white/[0.06] flex justify-end">
         <a

@@ -72,6 +72,8 @@ NVSwitch 的核心价值在于**消除拓扑瓶颈**：无论哪两张卡之间�
 在 GPU 服务器上执行以下命令可以查看卡间互联方式：
 
 ```bash
+# 目的：查看 GPU 卡间互联拓扑（NVLink / PCIe / NUMA 关系），为并行策略的卡位分配提供依据
+# 预期结果：输出 N x N 拓扑矩阵，NV18 表示两卡间有 18 条 NVLink 满速互联，PHB/SYS/NODE 表示走 PCIe 或系统总线
 nvidia-smi topo -m
 ```
 
@@ -172,17 +174,20 @@ RoCE（RDMA over Converged Ethernet）让标准以太网硬件也能支持 RDMA�
 在进入集合通信原语之前，先理解最基础的通信模式：**Send / Recv**——一个进程发送数据，另一个进程接收。就像两个人打电话，一对一，定向传递。
 
 ```python
+# 目的：演示最基础的点对点通信——rank 0 向 rank 1 定向发送一个张量
+# 预期结果：rank 1 的 tensor 被原地填充为 [1.0, 2.0, 3.0] 并打印出来，其余 rank 的数据不受影响
 import torch
 import torch.distributed as dist
 
 # 假设已完成 dist.init_process_group(backend="nccl")
+# 只有 rank 0 走发送分支、其余 rank 走接收分支，send/recv 必须成对匹配，否则会阻塞等待
 if dist.get_rank() == 0:
-    tensor = torch.tensor([1.0, 2.0, 3.0]).cuda()
-    dist.send(tensor, dst=1)          # rank 0 发送给 rank 1
+    tensor = torch.tensor([1.0, 2.0, 3.0]).cuda()  # 待发送数据，必须位于 GPU 显存
+    dist.send(tensor, dst=1)          # rank 0 发送给 rank 1（同步操作，直到对方匹配接收才返回）
 else:
-    tensor = torch.zeros(3).cuda()
-    dist.recv(tensor, src=0)          # rank 1 接收来自 rank 0 的数据
-    print(f"rank 1 received: {tensor}")
+    tensor = torch.zeros(3).cuda()    # 预分配与发送方同形状、同 dtype 的接收缓冲区
+    dist.recv(tensor, src=0)          # rank 1 从 rank 0 接收数据，结果原地写入 tensor
+    print(f"rank 1 received: {tensor}")  # 输出 tensor([1., 2., 3.], device='cuda:...')
 ```
 
 点对点通信足够灵活，流水线并行（PP）中 micro-batch 激活值的跨机传递就依赖它。但当需要"多方同时协作"时，手动逐一调用 Send/Recv 既繁琐又低效——这时候就需要集合通信原语了。
@@ -377,12 +382,14 @@ sequenceDiagram
 在 PyTorch DDP 中，这一 Overlap 通过 **bucket 机制**自动实现：模型参数被分组为若干 bucket，一个 bucket 内所有参数的梯度计算完毕后，立即异步触发 AllReduce，而无需等待整个模型的梯度全部就绪。
 
 ```python
+# 目的：用 DDP 包装模型，借助 gradient bucket 机制实现反向传播与梯度 AllReduce 的通信-计算重叠
+# 预期结果：返回分布式模型；每个 bucket（默认上限 25MB）内梯度全部就绪后立即异步发起 AllReduce，隐藏通信延迟
 from torch.nn.parallel import DistributedDataParallel as DDP
 
 model = DDP(
     model,
-    device_ids=[local_rank],
-    bucket_cap_mb=25,    # 默认 25MB，控制 Overlap 粒度
+    device_ids=[local_rank],       # 当前进程绑定的 GPU，梯度计算与通信都在该卡上进行
+    bucket_cap_mb=25,    # 默认 25MB，控制 Overlap 粒度：bucket 越大通信次数越少，但触发 AllReduce 的时机越晚
 )
 ```
 
@@ -419,30 +426,36 @@ NCCL 根据硬件环境自动选择底层传输方式：
 NCCL 是 PyTorch 分布式训练的默认通信后端，使用起来非常简洁：
 
 ```python
+# 目的：演示用 PyTorch + NCCL 后端初始化进程组，并调用 AllReduce / AllGather / ReduceScatter 三个核心原语
+# 预期结果：初始化默认进程组后各卡得到一致的归约/收集结果；训练结束时 cleanup 释放 NCCL 通信资源
 import os
 import torch
 import torch.distributed as dist
 
 def setup(rank, world_size):
+    # 约定 rendezvous 地址与端口，所有进程必须一致才能互相发现并建连
     os.environ["MASTER_ADDR"] = "localhost"
     os.environ["MASTER_PORT"] = "12355"
+    # 初始化默认进程组：backend="nccl" 表示 GPU 集合通信走 NCCL
     dist.init_process_group(backend="nccl", rank=rank, world_size=world_size)
+    # 把当前进程绑定到对应 GPU，后续 cuda 操作默认落在该卡
     torch.cuda.set_device(rank)
 
 def cleanup():
-    dist.destroy_process_group()
+    dist.destroy_process_group()  # 销毁进程组，释放 NCCL 通道与显存缓冲区
 
-# AllReduce：所有卡的 tensor 求和，结果每张卡都拿到
+# AllReduce：所有卡的 tensor 求和，结果每张卡都拿到（全 1 矩阵求和后每个元素等于 world_size）
 tensor = torch.ones(1024, 1024, device=f"cuda:{dist.get_rank()}")
 dist.all_reduce(tensor, op=dist.ReduceOp.SUM)
 
-# AllGather：收集所有卡的 tensor 拼成完整数据
+# AllGather：收集所有卡的 tensor 拼成完整数据——gathered[i] 保存 rank i 发来的 256 维分片
 world_size = dist.get_world_size()
 local_chunk = torch.randn(256, device=f"cuda:{dist.get_rank()}")
 gathered = [torch.zeros(256, device=f"cuda:{dist.get_rank()}") for _ in range(world_size)]
 dist.all_gather(gathered, local_chunk)
 
 # ReduceScatter：先归约再分片，每卡只保留归约结果中属于自己的部分
+# input_chunks[j] 是第 j 个分片；归约后 rank i 的 output 等于所有 rank 的第 i 个分片之和
 chunk_size = 1024 // world_size
 output = torch.zeros(chunk_size, 1024, device=f"cuda:{dist.get_rank()}")
 input_chunks = list(tensor.chunk(world_size))
@@ -480,13 +493,16 @@ dist.reduce_scatter(output, input_chunks, op=dist.ReduceOp.SUM)
 | `NCCL_BUFFSIZE` | 通信缓冲区大小（默认 4MB） | `16777216`（16MB） |
 
 ```bash
+# 目的：通过 NCCL 环境变量控制日志输出与传输路径，用于排查通信拓扑、传输后端和算法选择
+# 预期结果：NCCL_DEBUG=INFO 会打印拓扑检测、使用的传输方式（NVLink/IB/Socket）与算法等诊断日志
+
 # 查看 NCCL 拓扑感知结果和算法选择
 NCCL_DEBUG=INFO python train.py
 
-# InfiniBand 集群上指定网卡并开启 GPUDirect
+# InfiniBand 集群上指定网卡并开启 GPUDirect（网卡直接读写 GPU 显存，减少额外拷贝与延迟）
 NCCL_IB_HCA=mlx5_0 NCCL_NET_GDR_LEVEL=2 python train.py
 
-# 强制使用 Ring 算法（用于对比测试）
+# 强制使用 Ring 算法（用于对比测试，排除 NCCL 自动选择算法带来的差异）
 NCCL_ALGO=Ring NCCL_DEBUG=INFO python train.py
 ```
 
@@ -495,15 +511,18 @@ NCCL_ALGO=Ring NCCL_DEBUG=INFO python train.py
 NVIDIA 提供了 `nccl-tests` 工具用于测量多卡通信的实际带宽，是验证集群网络性能的标准方法：
 
 ```bash
-# 获取并编译
+# 目的：编译 NVIDIA nccl-tests，并用 all_reduce_perf 实测单机 / 多机 AllReduce 的实际带宽
+# 预期结果：生成 build/all_reduce_perf，运行后输出各数据量下的 time / algbw / busbw，可与硬件理论带宽对照
+
+# 获取并编译（MPI=1 启用 MPI 多机启动能力，需给出 MPI / CUDA / NCCL 的安装路径）
 git clone https://github.com/NVIDIA/nccl-tests.git
 cd nccl-tests
 make MPI=1 MPI_HOME=/usr/local/mpi CUDA_HOME=/usr/local/cuda NCCL_HOME=/usr/local/nccl
 
-# 单机 8 卡 AllReduce 带宽测试
+# 单机 8 卡 AllReduce 带宽测试：-b 8 起始 8 字节，-e 256M 上限 256MB，-f 2 每轮翻倍，-g 8 每进程用 8 张卡
 ./build/all_reduce_perf -b 8 -e 256M -f 2 -g 8
 
-# 多机测试（通过 MPI 启动）
+# 多机测试（通过 MPI 启动）：-np 16 总进程数，--hostfile 主机列表，-x 把 NCCL 环境变量透传给远端进程
 mpirun -np 16 --hostfile hosts \
   -x NCCL_DEBUG=INFO \
   -x NCCL_IB_HCA=mlx5_0 \

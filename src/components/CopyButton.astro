@@ -1,10 +1,18 @@
 ---
+// 目的：全局「代码块复制」按钮组件（无静态 DOM，逻辑全部在客户端脚本中）。
+// 行为：页面加载后为每个由 Shiki/Astro 渲染出的 <pre class="astro-code"> 动态追加一个 Copy 按钮，
+//       点击时把代码文本写入系统剪贴板并短暂显示「Copied!」。
+// 副作用：修改 DOM（向每个代码块末尾 insert 按钮）、读写剪贴板；被 Layout.astro 全站挂载。
 ---
 
+<!-- 复制/完成状态两套图标（内联 SVG 字符串），由脚本在点击后切换按钮 innerHTML。 -->
 <script>
+  // 复制图标（两个重叠矩形）
   const COPY_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+  // 对勾图标，表示复制成功
   const CHECK_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
 
+  // 等 DOM 解析完成后遍历所有 Astro 代码块，逐个注入按钮
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('pre.astro-code').forEach((pre) => {
       const btn = document.createElement('button');
@@ -12,6 +20,7 @@
       btn.setAttribute('aria-label', '复制代码');
       btn.innerHTML = `${COPY_ICON}<span>Copy</span>`;
 
+      // 点击：读取 <pre> 内 <code> 的纯文本 -> 写入剪贴板 -> 切换为成功态，2 秒后恢复
       btn.addEventListener('click', async () => {
         const code = pre.querySelector('code');
         if (!code) return;
@@ -28,6 +37,7 @@
         }
       });
 
+      // 把按钮挂到代码块内部（绝对定位到右上角，样式见全局 CSS）
       pre.appendChild(btn);
     });
   });

@@ -1,50 +1,66 @@
+# 目的：GitHub Actions 持续部署工作流——每次 push 到 main 分支（或手动触发）时，
+#       先构建 Astro 静态站点，再把产物发布到 GitHub Pages。
+# 预期结果：仓库的 GitHub Pages 环境更新为最新构建内容；构建与部署串行执行、互不抢占。
 name: Deploy to GitHub Pages
 
+# 触发条件：main 分支收到推送时自动部署；wokflow_dispatch 允许在 Actions 页面手动点按钮触发。
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+# 最小权限原则：读仓库内容、写 Pages、签发 OIDC 身份令牌（deploy-pages 用它做部署认证）。
 permissions:
   contents: read
   pages: write
   id-token: write
 
+# 并发控制：同一 "pages" 组内只保留一个运行中的工作流；不取消进行中的部署，避免发布到一半被打断。
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
+  # 构建作业：安装依赖并执行 Astro 构建，产出静态文件目录 dist 作为 Pages 制品上传。
   build:
     runs-on: ubuntu-latest
     steps:
+      # 拉取仓库源码到 Runner 工作区。
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 安装 Node 20 并启用 npm 缓存，加快后续 npm ci 的速度。
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
 
+      # 按 package-lock.json 精确安装依赖，保证 CI 与本地依赖版本一致（比 npm install 可复现）。
       - name: Install dependencies
         run: npm ci
 
+      # 执行项目的 build 脚本（astro build），生成静态站点到 ./dist。
       - name: Build
         run: npm run build
 
+      # 把 ./dist 打包为 GitHub Pages 制品，供后续 deploy 作业使用。
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
+  # 部署作业：依赖 build 成功，把上传的制品正式发布到 GitHub Pages。
   deploy:
     environment:
       name: github-pages
+      # 输出部署后的站点 URL（由 deploy-pages 步骤动态写入）。
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    # 等待 build 作业完成后才执行。
     needs: build
     steps:
+      # 调用官方 Pages 部署动作；id 供上面的 url 表达式引用其输出 page_url。
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

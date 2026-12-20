@@ -89,19 +89,21 @@ $$
 Volta 开启了一个重要的编程范式转变：要想充分利用 Tensor Core，你的矩阵维度需要是 8 的倍数（后续架构进一步放宽），数据类型需要使用混合精度（FP16 计算 + FP32 累加）。这也是 NVIDIA 混合精度训练（AMP）的硬件基础。
 
 ```python
+# 目的：演示 PyTorch 混合精度训练（AMP）的标准流程，利用 Volta/Ampere Tensor Core 的 FP16 算力加速训练
+# 预期结果：矩阵乘在 FP16 下执行、梯度缩放由 GradScaler 自动管理（避免 FP16 下溢），参数与累加器仍保持 FP32，正常收敛
 # PyTorch 中使用混合精度训练（Volta 时代开始受益）
 import torch
 from torch.cuda.amp import autocast, GradScaler
 
-scaler = GradScaler()
+scaler = GradScaler()  # 动态调整 loss 缩放系数：放大 loss 防止 FP16 梯度下溢成 0
 for data, target in dataloader:
-    optimizer.zero_grad()
-    with autocast():  # 自动选择 FP16/FP32
-        output = model(data)
-        loss = criterion(output, target)
-    scaler.scale(loss).backward()
-    scaler.step(optimizer)
-    scaler.update()
+    optimizer.zero_grad()  # 清空上一步的梯度，避免累加
+    with autocast():  # 自动选择 FP16/FP32：上下文内的 matmul/conv 走 Tensor Core FP16，其余保持 FP32
+        output = model(data)  # 前向：线性层与注意力矩阵乘落到 FP16
+        loss = criterion(output, target)  # 损失通常在 FP32 下计算，保证数值稳定
+    scaler.scale(loss).backward()  # 先把 loss 乘以缩放因子，再做反向传播，防止小梯度下溢
+    scaler.step(optimizer)  # 内部检查梯度是否出现 inf/nan：无溢出才真正执行优化器更新
+    scaler.update()  # 根据本步是否溢出动态调大或调小下一轮的缩放因子
 ```
 
 ## 4. Turing 架构（2018）——RT Core 与推理加速
@@ -134,11 +136,14 @@ Volta 主要面向训练场景。但到了模型部署阶段，推理对延迟�
 Turing 架构推动了 **模型量化（Quantization）** 在工业界的普及。TensorRT 的 INT8 量化 pipeline 正是以 Turing 架构为目标设计的：
 
 ```bash
+# 目的：把训练/导出的模型走一遍 TensorRT INT8 量化推理的典型构建流程（Turing 及之后架构的整数 Tensor Core 加速）
+# 预期结果：得到 FP32 精度的 ONNX 模型，再构建出可在 GPU 上高速执行的 INT8 engine 文件；推理吞吐相对 FP16 可再翻倍
 # 使用 TensorRT 进行 INT8 量化推理的典型流程
-# 1. 导出 ONNX 模型
+# 1. 导出 ONNX 模型（中间表示，与框架解耦）
 python export_onnx.py --model resnet50 --output model.onnx
 
 # 2. 用 trtexec 构建 INT8 engine（需要校准数据集）
+# --int8 开启 INT8 量化；--calib 复用/生成校准缓存以确定各层动态范围；--saveEngine 把序列化后的 engine 写入磁盘
 trtexec --onnx=model.onnx --int8 --calib=calibration_cache.bin --saveEngine=model_int8.engine
 ```
 
@@ -171,13 +176,16 @@ Ampere 引入了 **TF32（TensorFloat-32）** 精度格式。TF32 使用 FP32 �
 **MIG（Multi-Instance GPU）** 允许将一块 A100 物理隔离为最多 7 个独立的 GPU 实例，每个实例拥有独立的显存、缓存和计算资源。这就像把一套大房子隔成多个独立的公寓，每户有自己的水电表，互不干扰。
 
 ```bash
-# 查看 A100 支持的 MIG 配置
+# 目的：在 A100 上查看并创建一个 MIG（Multi-Instance GPU）实例，把一块物理 GPU 隔离成多个互不干扰的实例
+# 预期结果：终端打印 MIG 配置列表和已创建实例；创建成功后该实例拥有独立的显存、缓存与计算资源，可单独分配给推理服务
+# 查看 A100 支持的 MIG 配置（-lgip = list GPU instance profiles）
 nvidia-smi mig -lgip
 
 # 创建一个 MIG 实例（以 3g.20gb 为例：3 个 Compute Slice + 20GB 显存）
+# -cgi 按 profile id 创建 GPU instance，-C 顺带创建对应的 compute instance（CUDA 计算可用的最小单元）
 sudo nvidia-smi mig -cgi 9,9 -C
 
-# 查看已创建的实例
+# 查看已创建的实例（-lgi = list GPU instances）
 nvidia-smi mig -lgi
 ```
 
@@ -207,13 +215,15 @@ MIG 的典型应用场景：
 Ampere 架构让 **BF16 混合精度训练**成为主流。BF16 与 FP32 有相同的数值范围（8 位指数），避免了 FP16 常见的溢出问题，同时将显存占用和通信量减半。大部分 LLM 训练从 Ampere 时代起使用 BF16 作为默认训练精度：
 
 ```python
+# 目的：演示在 A100（Ampere）上用双精度指数位、单精度尾数位的 BF16 做训练
+# 预期结果：模型权重转为 bf16 以将显存占用和通信量减半；与 FP32 相同的 8 位指数范围避免了 FP16 的溢出问题
 # 在 A100 上使用 BF16 训练（PyTorch 原生支持）
-model = model.to(dtype=torch.bfloat16, device="cuda")
+model = model.to(dtype=torch.bfloat16, device="cuda")  # 方式一：整个模型常驻 bf16（权重与激活都存 bf16，显存减半）
 
-# 或使用 PyTorch 的 autocast
-with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-    output = model(input_ids)
-    loss = criterion(output, labels)
+# 或使用 PyTorch 的 autocast（方式二：推荐，按算子自动选择 bf16/fp32，数值敏感算子保留 fp32）
+with torch.autocast(device_type="cuda", dtype=torch.bfloat16):  # 上下文内的矩阵乘等算子自动降到 bf16 交给 Tensor Core
+    output = model(input_ids)  # 前向：主体计算在 bf16 下完成
+    loss = criterion(output, labels)  # 损失计算仍在 fp32 下完成，避免累加误差
 ```
 
 ## 6. Hopper 架构（2022）——为大模型而生
@@ -245,15 +255,17 @@ FP8 的理论算力是 BF16 的两倍。但精度降低了，模型质量不会�
 **Transformer Engine** 是一个软硬件协同的机制：它在每一层的计算前，动态分析张量的数值分布，自动决定这一层用 FP8 还是 BF16/FP16。可以理解为一个"自动挡"——在直路上（数值稳定的层）挂高速档（FP8），在弯道上（数值敏感的层）自动降档（BF16）。
 
 ```python
+# 目的：展示 Hopper 上 Transformer Engine（TE）的 FP8 混合精度训练用法，由框架自动管理 FP8/BF16 的精度切换
+# 预期结果：线性层在 fp8_autocast 上下文内以 FP8 执行矩阵乘（理论算力约为 BF16 的 2 倍），数值敏感处由 TE 自动回退到高精度
 # 使用 Transformer Engine 的 FP8 训练
 import transformer_engine.pytorch as te
 
-# 替换标准 Linear 层为 TE 的 FP8 版本
+# 替换标准 Linear 层为 TE 的 FP8 版本（内部维护 FP8 权重/激活的缩放因子，并按层动态更新）
 model.layer = te.Linear(hidden_size, hidden_size)
 
-# 启用 FP8 自动混合精度
+# 启用 FP8 自动混合精度：上下文内支持 FP8 的算子走 FP8 Tensor Core，其余算子保持 BF16
 with te.fp8_autocast(enabled=True):
-    output = model(input_data)
+    output = model(input_data)  # 前向：Transformer Engine 自动完成量化、FP8 GEMM 与反量化（delayed scaling）
 ```
 
 #### NVLink 4.0 与 NVSwitch
@@ -294,10 +306,12 @@ Hopper 是当前大模型训练的主力架构。在实际的千卡训练集群�
 3. **HBM3 的 3.35 TB/s 带宽** 缓解了 Attention 计算的访存瓶颈
 
 ```bash
+# 目的：查看 H100 节点内 GPU 之间的互联拓扑（NVLink/NVSwitch/PCIe）以及 NVLink 链路的工作状态
+# 预期结果：topo -m 打印 GPU 互联矩阵（8 卡 SXM 应显示 NV* 全互联）；nvlink -s 列出每条 NVLink 的速率与状态
 # 查看 H100 的 NVLink 拓扑
 nvidia-smi topo -m
 
-# 查看当前 GPU 的 NVLink 状态
+# 查看当前 GPU 的 NVLink 状态（各条链路的带宽与是否启用）
 nvidia-smi nvlink -s
 ```
 

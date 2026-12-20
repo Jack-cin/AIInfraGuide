@@ -1,4 +1,8 @@
 ---
+// 目的：面试宝典的左侧导航栏，按「梯队 -> 公司 -> 面经文章」三级结构展示全部已发布面经。
+// 输入（Props）：urlPrefix（文章链接前缀，默认 '/interview'）。
+// 数据来源：构建期读取 interview 集合（过滤 draft），用 groupByCompany 分组。
+// 输出/结果：sticky 可滚动侧边栏；当前文章所属公司默认展开并高亮当前文章；公司项可点击箭头展开/折叠。
 import { getCollection } from 'astro:content';
 import { groupByCompany, TIER_META } from '../utils/companyGrouping';
 
@@ -8,16 +12,19 @@ interface Props {
 
 const { urlPrefix = '/interview' } = Astro.props;
 
+// 读取全部已发布面经并分组；当前访问路径解码后用于高亮匹配
 const interviews = await getCollection('interview', ({ data }) => !data.draft);
 const currentPath = decodeURIComponent(Astro.url.pathname);
 const tierGroups = groupByCompany(interviews);
 
+// 拼接 BASE_URL 前缀生成文章 URL
 const getInterviewPath = (id: string) => {
   const base = import.meta.env.BASE_URL;
   const path = `${urlPrefix}/${id}`;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
+// 忽略末尾斜杠比较路径，判断某篇文章是否为当前页
 const isActivePath = (id: string) => {
   const itemPath = getInterviewPath(id);
   const normalizedCurrent = currentPath.replace(/\/$/, '');
@@ -25,14 +32,17 @@ const isActivePath = (id: string) => {
   return normalizedCurrent === normalizedItem;
 };
 
+// 找到当前文章所属公司，用于侧边栏初次渲染时自动展开该公司分组
 // Find current article's company for auto-expand
 const currentCompany = interviews.find((i) => isActivePath(i.id))?.data.company;
 ---
 
+<!-- 侧边栏容器：固定宽度、sticky、独立滚动（sidebar-scroll 类供脚本定位） -->
 <nav class="w-72 shrink-0 sticky top-24 h-[calc(100vh-8rem)] overflow-y-auto sidebar-scroll pr-2">
   <div class="space-y-6">
     {tierGroups.map((group) => (
       <div>
+        <!-- 梯队标题行：颜色圆点 + 梯队名称 + 该梯队下文章总数（各公司文章数求和） -->
         {/* Tier header */}
         <div class="flex items-center gap-2.5 px-3 mb-2">
           <div class="w-1.5 h-1.5 rounded-full shrink-0" style={`background: ${group.color};`} />
@@ -45,6 +55,7 @@ const currentCompany = interviews.find((i) => isActivePath(i.id))?.data.company;
         </div>
 
         {/* Company groups */}
+        <!-- 公司分组：位于当前文章所属公司（或包含当前文章）时默认展开，否则折叠 -->
         <ul class="relative ml-[11px] border-l border-gray-200 dark:border-white/[0.06] space-y-px">
           {group.companies.map((comp) => {
             const isChildActive = comp.articles.some((a) => isActivePath(a.id));
@@ -77,6 +88,7 @@ const currentCompany = interviews.find((i) => isActivePath(i.id))?.data.company;
                   </button>
                 </div>
 
+                {/* 文章列表：hidden 类控制折叠，当前文章左侧显示梯队主题色竖条 */}
                 {/* Article list */}
                 <ul class:list={['company-children ml-4 pl-3 border-l border-gray-100 dark:border-white/[0.04] space-y-px mt-px', !isExpanded && 'hidden']}>
                   {comp.articles.map((article) => {
@@ -113,8 +125,10 @@ const currentCompany = interviews.find((i) => isActivePath(i.id))?.data.company;
 </nav>
 
 <script>
+  // 客户端交互：1) 把当前激活文章滚动到侧边栏视觉中部；2) 绑定公司分组的展开/折叠按钮。
   document.addEventListener('DOMContentLoaded', () => {
     // Scroll active link into view
+    // 通过 getBoundingClientRect 计算偏移，仅修改 sidebar.scrollTop，不影响整个页面滚动
     const sidebar = document.querySelector('.sidebar-scroll') as HTMLElement | null;
     const activeLink = sidebar?.querySelector('a[data-active="true"]') as HTMLElement | null;
     if (sidebar && activeLink) {
@@ -125,6 +139,7 @@ const currentCompany = interviews.find((i) => isActivePath(i.id))?.data.company;
     }
 
     // Company toggle buttons
+    // 每个 .company-toggle 只切换所在 .company-group 内 .company-children 的 hidden 类，并同步箭头旋转与 data-expanded
     document.querySelectorAll('.company-toggle').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();

@@ -1,9 +1,14 @@
 ---
+// 目的：面试宝典文章详情页（路由 /interview/<slug>），为 interview 集合每篇已发布面经生成静态页。
+// 数据来源：interview 集合（过滤 draft）；全部面经经 flattenCompanyOrder 按「梯队->公司->顺序」展平，
+//           供 InterviewContent 计算上一篇/下一篇。
+// 输出/结果：复用 Layout + InterviewContent 渲染面经正文、公司侧边栏、TOC 与上下篇导航。
 import { type CollectionEntry, getCollection } from 'astro:content';
 import Layout from '../../layouts/Layout.astro';
 import InterviewContent from '../../components/InterviewContent.astro';
 import { flattenCompanyOrder } from '../../utils/companyGrouping';
 
+// 静态路径生成：所有非草稿面经，slug=条目 id，props=条目本身
 export async function getStaticPaths() {
   const interviews = await getCollection('interview', ({ data }) => !data.draft);
   return interviews.map((entry) => ({
@@ -15,10 +20,12 @@ export async function getStaticPaths() {
 type Props = CollectionEntry<'interview'>;
 
 const entry = Astro.props;
+// 展平顺序需与 InterviewSidebar 的展示顺序一致，保证「上一篇/下一篇」符合侧边栏阅读顺序
 const allInterviews = await getCollection('interview', ({ data }) => !data.draft);
 const sorted = flattenCompanyOrder(allInterviews);
 ---
 
+<!-- 标题带「- 面试宝典」后缀，urlPrefix 固定 '/interview' -->
 <Layout title={`${entry.data.title} - 面试宝典`} description={entry.data.description}>
   <InterviewContent entry={entry} allInterviews={sorted} urlPrefix="/interview" />
 </Layout>

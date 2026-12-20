@@ -1,19 +1,26 @@
 ---
+// 目的：站点首页，包含 Hero 宣传区、知识库分类卡片网格与最新博客文章三部分。
+// 数据来源：guides 集合（统计各分类文章数与首篇文章）、posts 集合（按发布日期倒序），
+//           并与 about 目录下的两个独立页面合并为「博客卡片」取最新 3 条。
+// 输出/结果：纯静态首页，分类卡片链接到各模块落地页，博客卡片链接到 /blog/<id> 或 /about 页面。
 import Layout from '../layouts/Layout.astro';
 import CategoryCard from '../components/CategoryCard.astro';
 import { getCollection } from 'astro:content';
 import { GUIDE_CATEGORIES, type CategorySlug } from '../utils/categories';
 
+// 读取全部已发布教程与博客文章（博客按 pubDate 倒序，最新在前）
 const guides = await getCollection('guides', ({ data }) => !data.draft);
 const posts = (await getCollection('posts', ({ data }) => !data.draft))
   .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 
 // 博客卡片：合并 posts 集合与 about 目录下的独立页面
+// 提前定义带 BASE_URL 前缀的路径工具，供下方 aboutPages 等数据构造使用
 const getPathEarly = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
+// 两个静态「关于」页面也被视为博客卡片参与「最新 3 篇」排序（pubDate 为手写固定日期）
 const aboutPages = [
   {
     title: '草帽路飞介绍',
@@ -31,6 +38,7 @@ const aboutPages = [
   },
 ];
 
+// 把 posts 映射为统一卡片结构（href 拼接 /blog/<id>），与 aboutPages 合并后按日期倒序取前 3 条
 const blogCards = [
   ...posts.map((post) => ({
     title: post.data.title,
@@ -45,6 +53,7 @@ const blogCards = [
   .slice(0, 3);
 
 
+// 为每个分类计算文章数量 count 与排序最靠前的 firstGuide（用于判断该分类是否有内容可展示）
 const categoryCounts = Object.entries(GUIDE_CATEGORIES).map(([slug, meta]) => ({
   slug: slug as CategorySlug,
   ...meta,
@@ -54,6 +63,7 @@ const categoryCounts = Object.entries(GUIDE_CATEGORIES).map(([slug, meta]) => ({
     .sort((a, b) => a.data.order - b.data.order)[0],
 }));
 
+// 分类卡片的一句话简介（覆盖默认的「xx相关技术文档」文案）
 const categoryDescriptions: Record<string, string> = {
   'learning-path': '系统化的 AI Infra 学习路径与知识图谱',
   'prerequisites': 'GPU 架构、计算机体系结构等核心前置知识',
@@ -63,6 +73,7 @@ const categoryDescriptions: Record<string, string> = {
   'performance-analysis': '性能瓶颈定位、Profiling 工具与调优策略',
 };
 
+// 分类 slug -> 落地页路径前缀：有独立模块页的分类指向其前缀，其余（学习路线、性能分析）走通用 /guides
 const categoryUrlPrefix: Record<string, string> = {
   'learning-path': '/guides/ai-infra学习路线',
   'prerequisites': '/prerequisites',
@@ -72,11 +83,13 @@ const categoryUrlPrefix: Record<string, string> = {
   'performance-analysis': '/guides',
 };
 
+// 拼接部署 BASE_URL 前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
+// 获取每个模块的第一篇文章URL，与导航栏逻辑一致（当前页面模板未直接调用，作为辅助函数保留）
 // 获取每个模块的第一篇文章URL，与导航栏逻辑一致
 const getFirstGuideUrl = (category: string, urlPrefix: string) => {
   const first = guides
@@ -86,7 +99,9 @@ const getFirstGuideUrl = (category: string, urlPrefix: string) => {
 };
 ---
 
+<!-- 使用 Layout 默认 title/description；页面分 Hero / 知识库分类 / 最新博客 三段 -->
 <Layout>
+  <!-- 顶部 Hero：背景网格纹理 + 两团渐变光斑 + 底部白色渐隐，前景为徽章、大标题、副标题与两个 CTA 按钮 -->
   <!-- Hero Section -->
   <section class="relative pt-28 pb-24 overflow-hidden">
     <!-- Background effects -->
@@ -123,6 +138,7 @@ const getFirstGuideUrl = (category: string, urlPrefix: string) => {
         从底层的 CUDA 编程到模型的分布式训练和推理优化，构建完整的 AI Infra 知识体系
       </p>
 
+      <!-- 主行动按钮：仅当至少有一个分类存在文章时显示「开始学习」，跳转 AI Infra 学习路线首篇；旁边是 GitHub 外链按钮 -->
       <div class="flex flex-col sm:flex-row gap-3 justify-center">
         {categoryCounts.find((c) => c.firstGuide) && (
           <a
@@ -148,6 +164,7 @@ const getFirstGuideUrl = (category: string, urlPrefix: string) => {
     </div>
   </section>
 
+  <!-- 知识库分类区：遍历 categoryCounts 渲染 CategoryCard，每张卡片接收图标、名称、简介、落地页链接、文章数与配色 slug -->
   <!-- Guide Categories -->
   <section class="py-20">
     <div class="max-w-7xl mx-auto px-6">
@@ -171,6 +188,7 @@ const getFirstGuideUrl = (category: string, urlPrefix: string) => {
     </div>
   </section>
 
+  <!-- 最新博客区：有卡片时才渲染；卡片来源为 posts 与 aboutPages 合并排序后的前 3 条，「查看全部」跳转 /blog -->
   <!-- Latest Blog Posts -->
   {blogCards.length > 0 && (
     <section class="py-20 border-t border-gray-100 dark:border-white/[0.04]">

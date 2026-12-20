@@ -1,4 +1,9 @@
 ---
+// 目的：首页「知识库」网格中的单张分类卡片，展示某个 AI Infra 学习模块的图标、标题、简介与文章数量，
+//       点击后跳转到对应模块落地页。
+// 输入（Props）：icon（图标名，当前仅用于接口占位）、title/description（展示文案）、href（目标链接）、
+//               count（该分类文章数）、slug（分类标识，用于选择配色和图标）。
+// 输出/结果：渲染一张带悬停渐变光晕、顶部渐变强调线、图标缩放和「探索 →」提示的卡片。
 interface Props {
   icon: string;
   title: string;
@@ -10,6 +15,7 @@ interface Props {
 
 const { icon, title, description, href, count, slug } = Astro.props;
 
+// 每个分类一套主题色：from/to 组成渐变（图标、标题、强调线），glow 用于悬停时的径向光晕。
 const gradientMap: Record<string, { from: string; to: string; glow: string }> = {
   'learning-path': { from: '#3B82F6', to: '#8B5CF6', glow: 'rgba(99,102,241,0.15)' },
   'prerequisites': { from: '#06B6D4', to: '#3B82F6', glow: 'rgba(6,182,212,0.15)' },
@@ -19,9 +25,11 @@ const gradientMap: Record<string, { from: string; to: string; glow: string }> = 
   'performance-analysis': { from: '#F97316', to: '#F59E0B', glow: 'rgba(249,115,22,0.15)' },
 };
 
+// 未知 slug 回退到 'learning-path' 蓝色主题，避免渲染时取到 undefined。
 const gradient = gradientMap[slug] || gradientMap['learning-path'];
 ---
 
+<!-- 整张卡片是一个 <a>，通过 group-hover 让内部子元素联动响应悬停；CSS 变量把主题色下传给伪样式。 -->
 <a
   href={href}
   class="group relative block p-6 rounded-2xl cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] bg-white dark:bg-white/[0.03] border border-gray-200 dark:border-white/[0.06] hover:border-gray-300 dark:hover:border-white/[0.12] hover:shadow-xl hover:-translate-y-1"
@@ -34,6 +42,7 @@ const gradient = gradientMap[slug] || gradientMap['learning-path'];
   <div class="absolute top-0 left-6 right-6 h-[2px] rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-300" style={`background: linear-gradient(90deg, ${gradient.from}, ${gradient.to});`}></div>
 
   <div class="relative z-10">
+    <!-- 图标底座：浅色渐变背景 + 按 slug 选择的内联 SVG 线性图标（路线图/书本/芯片/并行箭头/闪电/柱状图） -->
     <!-- Icon with gradient background -->
     <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-4 transition-transform duration-300 group-hover:scale-110" style={`background: linear-gradient(135deg, ${gradient.from}20, ${gradient.to}20);`}>
       <svg class="w-5 h-5" style={`color: ${gradient.from};`} fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
@@ -58,6 +67,7 @@ const gradient = gradientMap[slug] || gradientMap['learning-path'];
       </svg>
     </div>
 
+    <!-- 标题：悬停时从普通文字切换为渐变文字（hidden/group-hover:inline 两份 span 实现） -->
     <h3 class="text-base font-semibold text-gray-900 dark:text-white mb-1.5 transition-colors duration-200 group-hover:text-transparent group-hover:bg-clip-text" style={`--tw-gradient-from: ${gradient.from}; --tw-gradient-to: ${gradient.to};`}>
       <span class="group-hover:hidden">{title}</span>
       <span class="hidden group-hover:inline bg-gradient-to-r bg-clip-text text-transparent" style={`background-image: linear-gradient(to right, ${gradient.from}, ${gradient.to});`}>{title}</span>
@@ -66,6 +76,7 @@ const gradient = gradientMap[slug] || gradientMap['learning-path'];
       {description}
     </p>
 
+    <!-- 卡片底部：左侧显示文章数量，右侧「探索 →」默认隐藏，悬停时淡入并右移到位 -->
     <!-- Footer -->
     <div class="flex items-center justify-between">
       <span class="text-xs font-medium text-gray-400 dark:text-gray-500">

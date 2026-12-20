@@ -1,4 +1,8 @@
 ---
+// 目的：教程文章详情页的统一三栏布局组件（左侧分类侧边栏 + 中间正文 + 右侧目录 TOC）。
+// 输入（Props）：guide（当前 guides 集合条目）、sameCategory（同分类已排序文章，用于上/下一篇）、
+//               sidebarCategories（侧边栏只显示的分类）、urlPrefix（文章 URL 前缀，如 '/cuda'）。
+// 输出/结果：渲染文章头部（分类、日期、标题、简介、标签）、Markdown/MDX 正文、上下篇导航与目录。
 import { type CollectionEntry, render } from 'astro:content';
 import GuideSidebar from './GuideSidebar.astro';
 import TableOfContents from './TableOfContents.astro';
@@ -15,20 +19,25 @@ interface Props {
 }
 
 const { guide, sameCategory, sidebarCategories, urlPrefix } = Astro.props;
+// 在构建期把 Markdown 内容编译为可渲染组件 Content，并抽取标题列表 headings 供右侧 TOC 使用
 const { Content, headings } = await render(guide);
 
+// 从分类元数据取展示用 label/icon，未知分类兜底为原文 + 📄 图标 + 排序值 99
 const categoryMeta = (GUIDE_CATEGORIES as Record<string, { label: string; icon: string; order: number }>)[guide.data.category] ?? { label: guide.data.category, icon: '📄', order: 99 };
 
+// 在同分类有序数组中定位当前文章，计算上一篇/下一篇（越界时为 null）
 const currentIndex = sameCategory.findIndex((g) => g.id === guide.id);
 const prevGuide = currentIndex > 0 ? sameCategory[currentIndex - 1] : null;
 const nextGuide = currentIndex < sameCategory.length - 1 ? sameCategory[currentIndex + 1] : null;
 
+// 拼接部署 BASE_URL（支持 GitHub Pages 子路径部署），确保站内链接带正确前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 ---
 
+<!-- 桌面端（lg+）显示左侧课程目录；xl+ 显示右侧 TOC；中间 article 为正文区 -->
 <div class="max-w-[1800px] mx-auto px-6 lg:pl-3 py-12 flex gap-8 xl:gap-10">
   <!-- Left Sidebar -->
   <aside class="hidden lg:block">
@@ -37,6 +46,7 @@ const getPath = (path: string) => {
 
   <!-- Main Content -->
   <article class="flex-1 min-w-0">
+    <!-- 文章头部：分类标签、发布日期（有 updatedDate 时追加更新日期）、标题、简介、标签列表 -->
     <!-- Article Header -->
     <header class="mb-10 pb-8 border-b border-gray-200 dark:border-white/[0.06]">
       <div class="flex items-center gap-3 mb-5">
@@ -74,6 +84,8 @@ const getPath = (path: string) => {
       )}
     </header>
 
+    <!-- 正文：用 Tailwind Typography(prose) 定制 Markdown 排版（标题、链接、行内代码、引用、图片等），
+         并移除 prose 对 <pre> 的默认内边距/圆角，交给代码块样式统一控制 -->
     <!-- Article Body -->
     <div
       class="prose prose-gray dark:prose-invert max-w-none
@@ -93,6 +105,7 @@ const getPath = (path: string) => {
       <Content />
     </div>
 
+    <!-- 上一篇/下一篇导航：两列网格，缺失一侧用空 <div /> 占位保持布局 -->
     <!-- Prev/Next Navigation -->
     <nav class="mt-16 pt-8 border-t border-gray-200 dark:border-white/[0.06] grid grid-cols-2 gap-4">
       {prevGuide ? (
@@ -130,6 +143,7 @@ const getPath = (path: string) => {
     </nav>
   </article>
 
+  <!-- 右侧目录：仅传入 h2/h3 标题，滚动时高亮当前章节 -->
   <!-- Right Sidebar: TOC -->
   <aside class="hidden xl:block">
     <TableOfContents headings={headings} />

@@ -1,4 +1,8 @@
 ---
+// 目的：面试宝典（/interview）的落地页组件，提供统计概览、按梯队/公司分类的入口卡片与备考建议。
+// 输入（Props）：urlPrefix（面经文章 URL 前缀）。
+// 数据来源：构建期读取 interview 集合中全部非草稿条目，用 groupByCompany 按梯队 -> 公司 -> 文章分组。
+// 输出/结果：Hero 区域（总篇数/公司数/梯队数、开始浏览按钮）、梯队卡片（含公司标签及文章数）、备考建议列表。
 import { getCollection } from 'astro:content';
 import InterviewSidebar from './InterviewSidebar.astro';
 import { groupByCompany, TIER_META } from '../utils/companyGrouping';
@@ -9,22 +13,26 @@ interface Props {
 
 const { urlPrefix } = Astro.props;
 
+// 读取全部已发布面经并分组；用 Set 去重统计公司数与梯队数用于 Hero 展示
 const interviews = await getCollection('interview', ({ data }) => !data.draft);
 const tierGroups = groupByCompany(interviews);
 const totalArticles = interviews.length;
 const totalCompanies = new Set(interviews.map((i) => i.data.company)).size;
 const totalTiers = new Set(interviews.map((i) => i.data.tier)).size;
 
+// 拼接部署 BASE_URL 前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
+// 「开始浏览」按钮目标：按 order 升序取第一篇面经；无数据时回退为 '#' 占位
 // First article for "开始浏览" button
 const sorted = [...interviews].sort((a, b) => a.data.order - b.data.order);
 const firstArticle = sorted[0];
 const startHref = firstArticle ? getPath(`${urlPrefix}/${firstArticle.id}`) : '#';
 
+// 每个梯队的备考侧重点提示文案，按 tier 键索引（无匹配时不渲染提示行）
 const tierTips: Record<string, string> = {
   T0: '侧重系统设计、性能优化深度、大规模分布式训练/推理经验',
   T1: '侧重工程能力、框架使用经验、项目实战',
@@ -36,6 +44,7 @@ const tierTips: Record<string, string> = {
 };
 ---
 
+<!-- 页面布局：左侧 InterviewSidebar、中间主内容、右侧空 aside 与详情页宽度对齐 -->
 <div class="max-w-[1800px] mx-auto px-6 lg:pl-3 py-12 flex gap-8 xl:gap-10">
   <!-- Left Sidebar -->
   <aside class="hidden lg:block">
@@ -45,6 +54,7 @@ const tierTips: Record<string, string> = {
   <!-- Main Content -->
   <div class="flex-1 min-w-0">
     {/* Hero Section */}
+    <!-- 顶部概览：标签、统计数据（篇数/公司数/梯队数）、标题、宣传语与「开始浏览」主按钮 -->
     <div class="mb-12 pb-8 border-b border-gray-200 dark:border-white/[0.06]">
       <div class="flex items-center gap-3 mb-5">
         <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-xs font-medium rounded-md">
@@ -81,6 +91,8 @@ const tierTips: Record<string, string> = {
     </div>
 
     {/* Tier Cards */}
+    <!-- 梯队分类：每个梯队一张卡片，头部显示梯队徽章（综合->「综」，T0->「0」等）、该梯队总篇数与公司数，
+         下方列出公司标签，点击公司跳转到该公司第一篇文章 -->
     <div class="mb-12">
       <h2 class="text-2xl font-bold text-gray-900 dark:text-white mb-6">梯队分类</h2>
 
@@ -140,6 +152,7 @@ const tierTips: Record<string, string> = {
     </div>
 
     {/* Tips Section */}
+    <!-- 备考建议：静态文案列表，不依赖数据 -->
     <div class="mb-12">
       <h2 class="text-2xl font-bold text-gray-900 dark:text-white mb-6">备考建议</h2>
       <div class="rounded-xl border border-gray-200 dark:border-white/[0.06] p-6 bg-white dark:bg-white/[0.02]">

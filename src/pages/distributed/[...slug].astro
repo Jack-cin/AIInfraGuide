@@ -1,12 +1,18 @@
 ---
+// 目的：分布式训练模块的文章详情页（路由 /distributed/<slug>），为 distributed-training 分类下每篇教程生成静态页。
+// 数据来源：guides 集合中 category === 'distributed-training' 的非草稿文章；同分类文章经 flattenChapterOrder
+//           按章节顺序展平后传给 GuideContent 用于上/下一篇导航。
+// 输出/结果：复用 Layout + GuideContent 渲染文章，侧边栏只显示当前分类。
 import { type CollectionEntry, getCollection } from 'astro:content';
 import Layout from '../../layouts/Layout.astro';
 import GuideContent from '../../components/GuideContent.astro';
 import { flattenChapterOrder } from '../../utils/chapterGrouping';
 
+// 当前模块绑定的分类 slug 与 URL 前缀
 const CATEGORY = 'distributed-training' as const;
 const URL_PREFIX = '/distributed';
 
+// 静态路径生成：仅取该分类非草稿文章，slug=文章 id，props=文章条目
 export async function getStaticPaths() {
   const guides = await getCollection('guides', ({ data }) => !data.draft && data.category === 'distributed-training');
   return guides.map((guide) => ({
@@ -19,12 +25,14 @@ type Props = CollectionEntry<'guides'>;
 
 const guide = Astro.props;
 
+// 取全部分类文章后筛出本分类，并按章节顺序展平，保证上/下一篇与侧边栏顺序一致
 const allGuides = await getCollection('guides', ({ data }) => !data.draft);
 const sameCategory = flattenChapterOrder(
   allGuides.filter((g) => g.data.category === CATEGORY)
 );
 ---
 
+<!-- 页面标题为「文章标题 - AIInfraGuide」，描述取文章 description；GuideContent 负责正文、侧边栏、TOC 与上下篇 -->
 <Layout title={`${guide.data.title} - AIInfraGuide`} description={guide.data.description}>
   <GuideContent
     guide={guide}

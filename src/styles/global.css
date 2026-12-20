@@ -1,8 +1,16 @@
+/* 目的：站点全局样式表——在 Tailwind 三层指令之上，补充自定义工具类、代码块（Mac 窗口风格）、
+   复制按钮、表格容器、标题锚点、文章目录、KaTeX 公式滚动、参考资料区块与 Mermaid 图表的样式。
+   预期结果：所有页面（含亮/暗色主题）的排版、组件外观与移动端滚动行为保持一致；
+   本文件只声明样式，不改变任何 DOM 结构或脚本逻辑。 */
+
+/* Tailwind 三层指令：注入基础重置（base）、组件类（components）与原子工具类（utilities）。 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* 自定义工具类层：可与其他 Tailwind 工具类组合使用。 */
 @layer utilities {
+  /* 隐藏滚动条但保留滚动能力（用于横向滚动导航等场景）。 */
   .scrollbar-hide {
     scrollbar-width: none; /* Firefox */
     -ms-overflow-style: none; /* IE/Edge */
@@ -12,17 +20,21 @@
   }
 }
 
+/* 基础样式层：作用于全局元素的默认样式。 */
 @layer base {
+  /* 全站平滑锚点滚动 + 字体抗锯齿，让文字在深浅背景上都更细腻。 */
   html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
+  /* 文本选中高亮：品牌蓝半透明。 */
   ::selection {
     background-color: rgba(0, 122, 255, 0.3);
   }
 
+  /* 侧边栏滚动条：细窄 4px，滑块浅黑/浅白半透明，避免喧宾夺主。 */
   .sidebar-scroll::-webkit-scrollbar {
     width: 4px;
   }
@@ -40,6 +52,7 @@
 /* ═══════════════════════════════════════
    Navbar scroll state
    ═══════════════════════════════════════ */
+/* 顶部导航栏（#site-header）：页面滚动后由脚本添加 .is-scrolled 类，渐变出现底部阴影，形成悬浮层次感。 */
 #site-header {
   transition: box-shadow 0.3s ease;
 }
@@ -52,6 +65,7 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
+/* 用户偏好减少动效时关闭阴影过渡动画（无障碍）。 */
 @media (prefers-reduced-motion: reduce) {
   #site-header {
     transition: none !important;
@@ -61,17 +75,22 @@
 /* ═══════════════════════════════════════
    Code Block — Mac Window Style
    ═══════════════════════════════════════ */
+/* 代码块整体为 Mac 窗口风格：顶部红黄绿三点、右上角语言标签、左侧绿色强调边、CSS 计数器行号、
+   亮/暗双主题配色，以及悬停时出现的复制按钮。 */
 
 /* ── Light mode: override white to light gray ── */
+/* 亮色模式：把 Shiki 默认白底覆盖为浅灰色，与页面背景区分。 */
 .prose pre.astro-code {
   background-color: #f6f8fa !important;
 }
 
 /* ── Dark mode: switch Shiki theme via CSS variables ── */
+/* 暗色模式：Shiki 代码块在生成时同时输出 --shiki-dark* CSS 变量，这里用它们覆盖亮色内联样式实现主题切换。 */
 html.dark .prose pre.astro-code {
   background-color: var(--shiki-dark-bg) !important;
 }
 
+/* 暗色模式下每个 token 的 span：颜色、背景、斜体/粗体/下划线全部切到暗色主题变量。 */
 html.dark .astro-code span {
   color: var(--shiki-dark) !important;
   background-color: var(--shiki-dark-bg) !important;
@@ -81,6 +100,7 @@ html.dark .astro-code span {
 }
 
 /* ── Container ── */
+/* 代码块容器：圆角卡片 + 左侧 3px 绿色强调条 + 阴影；overflow:hidden 让伪元素圆角裁切生效。 */
 .prose pre.astro-code {
   position: relative;
   margin: 1.75em 0;
@@ -94,6 +114,7 @@ html.dark .astro-code span {
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.1);
 }
 
+/* 暗色容器：更暗的边框与更亮的绿色强调条，阴影加深以匹配暗底。 */
 .dark .prose pre.astro-code {
   border-color: #2a2a3e;
   border-left-color: #34d399;
@@ -101,6 +122,7 @@ html.dark .astro-code span {
 }
 
 /* ── Mac-style traffic-light dots ── */
+/* 用 ::before 伪元素画一个红点，再用 box-shadow 横向偏移复制出黄、绿两点，模拟 Mac 窗口红绿灯按钮。 */
 .prose pre.astro-code::before {
   content: '';
   display: block;
@@ -113,6 +135,7 @@ html.dark .astro-code span {
 }
 
 /* ── Language label (top-right, subtle) ── */
+/* 右上角语言标签：内容取自元素上的 data-language 属性；pointer-events:none 避免遮挡点击/选择。 */
 .prose pre.astro-code::after {
   content: attr(data-language);
   position: absolute;
@@ -134,11 +157,14 @@ html.dark .astro-code span {
 }
 
 /* Hide label for plaintext */
+/* 纯文本代码块不显示语言标签。 */
 .prose pre.astro-code[data-language="plaintext"]::after {
   display: none;
 }
 
 /* ── Code body ── */
+/* 代码正文区：左右留白 + 语法高亮背景透明（由 pre 统一提供底色）+ 等宽字体 + 开启连字；
+   counter-reset: line 初始化行号计数器，供 .line::before 递增。 */
 .prose pre.astro-code > code {
   display: block;
   padding: 12px 1rem 1.25rem 0;
@@ -152,16 +178,19 @@ html.dark .astro-code span {
 }
 
 /* ── Line numbers via CSS counter ── */
+/* Shiki 输出的每一行是一个 .line 块级元素（此处 inline-block + width:100% 便于整行背景）。 */
 .prose pre.astro-code .line {
   display: inline-block;
   width: 100%;
 }
 
 /* Hide the trailing empty line that Shiki generates */
+/* 隐藏 Shiki 在代码末尾生成的多余空行，避免底部多出一行行号。 */
 .prose pre.astro-code .line:last-child:empty {
   display: none;
 }
 
+/* 行号：用 CSS 计数器自动编号，右对齐、不可选中（复制代码时不会带上行号）。 */
 .prose pre.astro-code .line::before {
   counter-increment: line;
   content: counter(line);
@@ -180,6 +209,7 @@ html.dark .astro-code span {
 }
 
 /* ── Scrollbar ── */
+/* 代码区横向滚动条：6px 细条，轨道透明，滑块浅色并在悬停时加深。 */
 .prose pre.astro-code > code::-webkit-scrollbar {
   height: 6px;
 }
@@ -206,6 +236,7 @@ html.dark .astro-code span {
 }
 
 /* ── Prevent prose inline-code styles from leaking into code blocks ── */
+/* 清除 typography 插件对行内 code 的颜色/背景/内边距设置，避免污染代码块内部 <code> 的 token 颜色。 */
 .prose pre.astro-code code {
   color: inherit;
   background: transparent;
@@ -218,6 +249,8 @@ html.dark .astro-code span {
 /* ═══════════════════════════════════════
    Copy Button (injected by CopyButton.astro)
    ═══════════════════════════════════════ */
+/* 复制按钮：由 CopyButton.astro 注入到每个代码块中；默认透明（opacity:0），悬停代码块时淡入，
+   点击后由脚本添加 .copied 类短暂变绿提示「已复制」。 */
 
 .prose pre.astro-code .copy-btn {
   position: absolute;
@@ -243,21 +276,25 @@ html.dark .astro-code span {
   backdrop-filter: blur(4px);
 }
 
+/* 暗色下按钮配色：浅色文字 + 半透明白底。 */
 .dark .prose pre.astro-code .copy-btn {
   color: #8b949e;
   background: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.1);
 }
 
+/* 悬停代码块时显示复制按钮。 */
 .prose pre.astro-code:hover .copy-btn {
   opacity: 1;
 }
 
 /* On hover, hide the language label to avoid overlap */
+/* 悬停时隐藏右上角语言标签，给复制按钮腾出位置避免重叠。 */
 .prose pre.astro-code:hover::after {
   opacity: 0;
 }
 
+/* 按钮自身悬停：加深文字与边框对比度。 */
 .prose pre.astro-code .copy-btn:hover {
   color: rgba(0, 0, 0, 0.7);
   background: rgba(0, 0, 0, 0.08);
@@ -270,6 +307,7 @@ html.dark .astro-code span {
   border-color: rgba(255, 255, 255, 0.2);
 }
 
+/* 复制成功状态（由脚本加 .copied 类）：变绿提示。 */
 .prose pre.astro-code .copy-btn.copied {
   color: #059669;
   border-color: rgba(5, 150, 105, 0.3);
@@ -283,6 +321,7 @@ html.dark .astro-code span {
 /* ═══════════════════════════════════════
    Tables (wrapped by rehype-table-wrap)
    ═══════════════════════════════════════ */
+/* 表格样式：配合 rehype-table-wrap 插件生成的 .table-wrap 容器，实现圆角卡片 + 窄屏横向滚动。 */
 
 /* ── Container: rounded card, scrolls horizontally on narrow screens ── */
 .prose .table-wrap {
@@ -299,11 +338,13 @@ html.dark .astro-code span {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 6px 16px rgba(0, 0, 0, 0.25);
 }
 
+/* 键盘聚焦（容器 tabindex=0）时显示品牌蓝外框，便于无障碍用户定位。 */
 .prose .table-wrap:focus-visible {
   outline: 2px solid #007aff;
   outline-offset: 2px;
 }
 
+/* 表格本体：占满容器宽度，数字使用等宽数字（tabular-nums）保证列对齐。 */
 .prose .table-wrap table {
   margin: 0;
   width: 100%;
@@ -313,6 +354,7 @@ html.dark .astro-code span {
 }
 
 /* ── Header ── */
+/* 表头：底部分隔线 + 浅灰背景 + 加粗不折行，保证表头列标题不换行。 */
 .prose .table-wrap thead {
   border-bottom: 1px solid #e5e7eb;
 }
@@ -337,6 +379,7 @@ html.dark .astro-code span {
 }
 
 /* ── Body cells ── */
+/* 数据单元格：顶对齐、设最小宽度防止窄列把文字挤成竖排。 */
 .prose .table-wrap tbody td {
   padding: 0.65rem 1rem;
   min-width: 7.5rem;
@@ -345,6 +388,7 @@ html.dark .astro-code span {
 }
 
 /* First column is usually the row label */
+/* 首列通常作为行标签：加深加粗，形成视觉主次。 */
 .prose .table-wrap tbody td:first-child {
   color: #111827;
   font-weight: 500;
@@ -358,6 +402,7 @@ html.dark .astro-code span {
   color: #f3f4f6;
 }
 
+/* 数据行：分隔线、斑马纹、悬停高亮背景（带过渡）。 */
 .prose .table-wrap tbody tr {
   border-bottom: 1px solid #f0f1f3;
   transition: background-color 0.15s ease;
@@ -387,6 +432,7 @@ html.dark .astro-code span {
   background-color: rgba(10, 132, 255, 0.08);
 }
 
+/* 减少动效偏好下关闭行背景过渡。 */
 @media (prefers-reduced-motion: reduce) {
   .prose .table-wrap tbody tr {
     transition: none;
@@ -394,6 +440,7 @@ html.dark .astro-code span {
 }
 
 /* ── Scrollbar ── */
+/* 表格容器横向滚动条：与代码块一致的 6px 浅色细条。 */
 .prose .table-wrap::-webkit-scrollbar {
   height: 6px;
 }
@@ -411,6 +458,7 @@ html.dark .astro-code span {
    Heading anchors (rehype-autolink-headings wraps the text in <a>)
    Keep headings in heading color instead of link blue.
    ═══════════════════════════════════════ */
+/* 标题锚点：让自动生成的 <a href="#..."> 包裹链接继承标题颜色与字重，不显示下划线/链接蓝色。 */
 .prose :is(h1, h2, h3, h4, h5, h6) > a[href^="#"] {
   color: inherit;
   font-weight: inherit;
@@ -421,6 +469,7 @@ html.dark .astro-code span {
    In-article TOC (the list right after "## 📑 目录")
    Prose list spacing is tuned for body text; tighten it for link lists.
    ═══════════════════════════════════════ */
+/* 文内目录：h2#📑目录 紧邻的列表收紧行高与段间距，使链接列表更紧凑。 */
 .prose h2[id="-目录"] + ul {
   line-height: 1.6;
 }
@@ -438,6 +487,7 @@ html.dark .astro-code span {
 /* ═══════════════════════════════════════
    KaTeX: long display formulas scroll instead of being cut off on mobile
    ═══════════════════════════════════════ */
+/* 块级公式在移动端超宽时横向滚动而非被裁切。 */
 .prose .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
@@ -447,6 +497,7 @@ html.dark .astro-code span {
 /* ═══════════════════════════════════════
    References (wrapped by rehype-references)
    ═══════════════════════════════════════ */
+/* 参考资料区块：整体字号略小、行高紧凑、文字灰化；长链接允许任意位置断行防止撑破布局。 */
 .prose .references {
   font-size: 0.875rem;
   line-height: 1.6;
@@ -490,6 +541,7 @@ html.dark .astro-code span {
 /* ═══════════════════════════════════════
    Mermaid Diagrams
    ═══════════════════════════════════════ */
+/* Mermaid 图表容器：卡片边框 + 横向滚动；SVG 最大不超过容器宽且居中（flex-shrink:0 防止被压缩变形）。 */
 /* Tall diagrams render at natural size; wide ones scroll horizontally once
    shrinking further would make the labels unreadable (see Layout.astro). */
 .mermaid {
@@ -513,6 +565,7 @@ html.dark .astro-code span {
   flex-shrink: 0;
 }
 
+/* Mermaid 容器滚动条：与代码块/表格一致的细条样式。 */
 .mermaid::-webkit-scrollbar {
   height: 6px;
 }

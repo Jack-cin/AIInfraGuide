@@ -1,5 +1,10 @@
+// 目的：模块元数据配置——为学习指南的各分类提供中文标题、简介、主题色、学习建议、
+//       前置要求与站外延伸资源；以及分类 slug 到 URL 路由前缀的映射。
+// 预期结果：页面组件按 CategorySlug 读取 MODULE_METADATA 渲染模块介绍卡片/侧栏头部；
+//           通过 CATEGORY_URL_PREFIX 将分类映射为 /prerequisites、/cuda 等路由前缀。
 import type { CategorySlug } from './categories';
 
+// 一条延伸资源（站外链接）的结构。
 export interface ModuleResource {
   /** 资源类型标签，如「练习平台」 */
   type: string;
@@ -11,6 +16,7 @@ export interface ModuleResource {
   description: string;
 }
 
+// 单个学习模块的展示与提示元数据。
 export interface ModuleMeta {
   /** 模块中文标题 */
   title: string;
@@ -26,7 +32,9 @@ export interface ModuleMeta {
   resources?: ModuleResource[];
 }
 
+// 模块元数据表：Partial 表示并非每个分类都有（learning-path / performance-analysis 等暂未配置）。
 export const MODULE_METADATA: Partial<Record<CategorySlug, ModuleMeta>> = {
+  // 模块一：前置知识（GPU 架构、编程语言、数学、Transformer、PyTorch、集合通信）。
   prerequisites: {
     title: '模块一：前置知识',
     description:
@@ -38,6 +46,7 @@ export const MODULE_METADATA: Partial<Record<CategorySlug, ModuleMeta>> = {
       'Transformer 架构和 PyTorch 框架是后续所有模块的基础，建议重点掌握',
     ],
   },
+  // 模块二：CUDA 编程与算子优化（含配套练习平台资源）。
   'cuda-optimization': {
     title: '模块二：CUDA 编程与算子优化',
     description:
@@ -49,6 +58,7 @@ export const MODULE_METADATA: Partial<Record<CategorySlug, ModuleMeta>> = {
       '性能分析工具链是贯穿整个模块的重要工具，建议尽早熟悉',
     ],
     prerequisites: '前置知识模块（尤其是第5章 GPU 硬件概论）',
+    // 站外练习平台：算子手写练习与在线 GPU 刷题。
     resources: [
       {
         type: '练习平台',
@@ -66,6 +76,7 @@ export const MODULE_METADATA: Partial<Record<CategorySlug, ModuleMeta>> = {
       },
     ],
   },
+  // 模块三：分布式训练（数据并行、ZeRO、张量/流水线/3D 并行、框架实战）。
   'distributed-training': {
     title: '模块三：分布式训练',
     description:
@@ -78,6 +89,7 @@ export const MODULE_METADATA: Partial<Record<CategorySlug, ModuleMeta>> = {
     ],
     prerequisites: '前置知识模块（尤其是第6章 集合通信基础）',
   },
+  // 模块四：推理优化（推理基础、引擎核心技术、量化、投机解码、PD 解耦、端侧推理）。
   'inference-optimization': {
     title: '模块四：推理优化',
     description:
@@ -94,6 +106,7 @@ export const MODULE_METADATA: Partial<Record<CategorySlug, ModuleMeta>> = {
 };
 
 /** category slug → URL 前缀映射 */
+// 分类 slug 到站内路由前缀的映射（这些前缀对应 src/pages 下的路由目录/页面）。
 export const CATEGORY_URL_PREFIX: Partial<Record<CategorySlug, string>> = {
   prerequisites: '/prerequisites',
   'cuda-optimization': '/cuda',

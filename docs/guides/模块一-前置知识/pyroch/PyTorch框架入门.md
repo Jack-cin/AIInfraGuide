@@ -26,19 +26,21 @@ PyTorch 是当前大模型训练与推理的事实标准框架。本文面向 AI
 **结论**：建张量这件事，一半是要顺手做对的细节（`from_numpy` 不拷贝、`*_like` 沿用属性、创建时带上 `device` 和 `dtype`），一半是容易踩的坑（`empty` 不初始化、整型不能求梯度）。
 
 ```python
+# 目的：演示 Tensor 的常见创建方式（列表/全零/全一/随机/序列/仿形/NumPy 转换）
+# 预期结果：得到各自形状与取值的 Tensor；from_numpy 与原 NumPy 数组共享内存，改写会互相可见
 import torch
 import numpy as np
 
-a = torch.tensor([1.0, 2.0, 3.0])          # 从 Python 列表创建
+a = torch.tensor([1.0, 2.0, 3.0])          # 从 Python 列表创建，dtype 由元素推断为 float32
 zeros = torch.zeros(3, 4)                    # 3x4 全零矩阵
 ones = torch.ones(2, 3, 4)                   # 2x3x4 全一张量
 rand_normal = torch.randn(3, 4)              # 标准正态分布
-seq = torch.arange(0, 10, 2)                 # tensor([0, 2, 4, 6, 8])
+seq = torch.arange(0, 10, 2)                 # tensor([0, 2, 4, 6, 8])，dtype 为 int64
 
 x = torch.randn(3, 4)
-y = torch.zeros_like(x)                      # 和 x 形状一样的全零 Tensor
+y = torch.zeros_like(x)                      # 和 x 形状、dtype、device 都一样的全零 Tensor
 
-t = torch.from_numpy(np.array([1.0, 2.0]))   # 从 NumPy 转换（共享内存）
+t = torch.from_numpy(np.array([1.0, 2.0]))   # 从 NumPy 转换（共享内存，零拷贝）
 ```
 
 这三条展开说：
@@ -59,14 +61,16 @@ t = torch.from_numpy(np.array([1.0, 2.0]))   # 从 NumPy 转换（共享内存�
 理解了这一点，下面几个形状操作的差别就自然清楚了：
 
 ```python
+# 目的：演示形状变换（view/reshape/permute/squeeze/unsqueeze）及其对 stride 的影响
+# 预期结果：打印出 squeeze/unsqueeze 后的形状；permute 只重排 stride 不搬数据，之后若要 view 需先 contiguous()
 import torch
 
 x = torch.arange(12)             # 一维，12 个元素
-a = x.view(3, 4)                 # 变成 3x4（要求内存连续）
-b = x.reshape(3, 4)              # 和 view 类似，但内存不连续时也能用
+a = x.view(3, 4)                 # 变成 3x4（要求内存连续，否则报错）
+b = x.reshape(3, 4)              # 和 view 类似，但内存不连续时也能用（必要时自动拷贝）
 c = x.view(-1, 4)                # -1 自动推断为 3
 
-# permute：交换维度，Transformer 中常用
+# permute：交换维度，Transformer 中常用（只改 stride，不拷贝数据）
 t = torch.randn(2, 8, 12, 64)              # (batch, seq_len, heads, dim)
 t_permuted = t.permute(0, 2, 1, 3)         # (batch, heads, seq_len, dim)
 
@@ -99,6 +103,8 @@ print(f.unsqueeze(0).shape)                 # torch.Size([1, 3, 4])
 **结论**：`.to('cuda')` 是一次真实的跨设备拷贝，比卡内访问慢一到两个数量级；所以**要搬就一次搬完**，别在循环里反复搬。
 
 ```python
+# 目的：演示 CPU 与 GPU 之间搬运张量，以及直接在目标设备上创建
+# 预期结果：torch.cuda.is_available() 返回 GPU 是否可用；.to('cuda') 触发一次真实的跨设备拷贝（走 PCIe）
 import torch
 
 print(torch.cuda.is_available())            # GPU 是否可用
@@ -121,11 +127,13 @@ x_gpu = torch.randn(3, 4, device='cuda')
 **结论**：三种精度的差别只在**指数位和尾数位怎么分配**——指数决定能表示多大的范围，尾数决定能表示多精细。记住这一句，后面的溢出问题就不用背。
 
 ```python
+# 目的：演示 fp32/bf16/fp16 的创建与类型转换，理解每元素字节数与显存占用的关系
+# 预期结果：同样 1000x1000 张量，fp32 占 4 字节/元素，bf16/fp16 占 2 字节/元素，显存约为一半
 x_fp32 = torch.randn(1000, 1000, dtype=torch.float32)   # 4 bytes/element → 3906 KB
 x_bf16 = torch.randn(1000, 1000, dtype=torch.bfloat16)  # 2 bytes/element → 1953 KB
 
-x_half = x_fp32.half()                   # 转 fp16
-x_bf16 = x_fp32.to(torch.bfloat16)       # 转 bf16
+x_half = x_fp32.half()                   # 转 fp16（指数位少，范围小）
+x_bf16 = x_fp32.to(torch.bfloat16)       # 转 bf16（保留 fp32 的指数范围）
 ```
 
 | dtype | 符号 / 指数 / 尾数 | 最大正规数 | 最小正规数 | 典型用途 |
@@ -155,11 +163,13 @@ x_bf16 = x_fp32.to(torch.bfloat16)       # 转 bf16
 ### 2.1 从一个例子看懂计算图和反向传播
 
 ```python
+# 目的：搭建最小计算图 y = x * 3、loss = sum(y)，观察前向结果与自动求导所需的图结构
+# 预期结果：y 为 tensor([6., 9.])，loss 为 tensor(15., grad_fn=<SumBackward0>)；x 因 requires_grad=True 成为叶子节点
 import torch
 
-x = torch.tensor([2.0, 3.0], requires_grad=True)
-y = x * 3
-loss = y.sum()
+x = torch.tensor([2.0, 3.0], requires_grad=True)  # 叶子张量，开启梯度追踪
+y = x * 3                                          # 非叶子节点，记录 MulBackward0
+loss = y.sum()                                     # 归约为标量，记录 SumBackward0，可直接 backward
 ```
 
 **前向计算**从 `x` 出发，先乘以 3 得到 `[6., 9.]`，再求和得到 `15.`。因为 `x` 设置了 `requires_grad=True`，PyTorch 在算出结果的同时，也记录了这些结果是通过什么运算得到的：
@@ -178,6 +188,8 @@ x = [2, 3]  ──乘以 3──▶  y = [6, 9]  ──求和──▶  loss = 1
 第二步把「`x` 对 `y` 的影响」和「`y` 对 `loss` 的影响」乘起来，这就是**链式法则**。我们刚才分两步想明白的事，PyTorch 用一行代码就能完成：
 
 ```python
+# 目的：对上面的例子执行反向传播，验证链式法则的结果
+# 预期结果：x.grad 为 tensor([3., 3.])（loss 对 x 每个元素的偏导都是 3）；backward 只写梯度，不修改 x 本身
 loss.backward()
 print(x.grad)  # tensor([3., 3.])
 ```
@@ -194,6 +206,8 @@ print(x.grad)  # tensor([3., 3.])
 如果想检查的是「这个值怎么来的」，而不是「梯度是多少」，看的是 `grad_fn`：
 
 ```python
+# 目的：区分叶子张量与非叶子张量，并通过 grad_fn 查看运算来源
+# 预期结果：x.is_leaf=True，y/loss.is_leaf=False；y.grad_fn 指向 MulBackward0，loss.grad_fn 指向 SumBackward0
 print(x.is_leaf)   # True
 print(y.is_leaf)   # False
 print(y.grad_fn)   # <MulBackward0 ...>：y 来自乘法
@@ -209,10 +223,12 @@ print(loss.grad_fn)  # <SumBackward0 ...>：loss 来自求和
 但如果跳过 `.sum()`，直接对 `y = x * 3` 调用 `y.backward()`，情况就不同了：`y` 有两个元素，PyTorch 不知道你是想让它们**等权相加**，还是想让其中某个元素的影响更大。你可以显式给出每个输出元素的上游梯度：
 
 ```python
+# 目的：演示非标量输出调用 backward 时，用 gradient 参数显式指定上游梯度
+# 预期结果：等价于对 loss = y[0] + 0.5*y[1] 求导，x.grad 为 tensor([3.0000, 1.5000])
 x = torch.tensor([2.0, 3.0], requires_grad=True)
 y = x * 3
 
-y.backward(gradient=torch.tensor([1.0, 0.5]))
+y.backward(gradient=torch.tensor([1.0, 0.5]))  # 每个输出元素的上游权重
 print(x.grad)  # tensor([3.0000, 1.5000])
 ```
 
@@ -228,6 +244,8 @@ print(x.grad)  # tensor([3.0000, 1.5000])
 每次调用 `backward()`，新梯度会**加到**已有的 `.grad` 上，而不是覆盖它。下面两次前向各自建图，但反传最终都写入同一个 `x.grad`：
 
 ```python
+# 目的：验证 backward 的梯度是“累加”写入 .grad，而不是覆盖
+# 预期结果：第一次反传后 x.grad=2，第二次后变为 5（2 + 3）；因此训练循环中每步需要 zero_grad
 x = torch.tensor(1.0, requires_grad=True)
 
 (x * 2).backward()
@@ -240,11 +258,13 @@ print(x.grad)  # tensor(5.)，之前的 2 加上这次的 3
 这也解释了普通训练循环里为什么有 `zero_grad()`：**如果这次更新只想用当前批次的梯度，就得先清掉上次留下的梯度。**
 
 ```python
+# 目的：展示标准单步训练循环的四个动作及正确顺序：清零 → 前向/损失 → 反传 → 更新
+# 预期结果：用当前批次的梯度更新一次参数；set_to_none=True 把 .grad 置为 None 而非写零，省一次显存写
 for x_batch, y_batch in loader:
-    optimizer.zero_grad(set_to_none=True)
-    loss = criterion(model(x_batch), y_batch)
-    loss.backward()
-    optimizer.step()
+    optimizer.zero_grad(set_to_none=True)          # 每步开头清零，避免旧梯度叠加（放 step 之后同理）
+    loss = criterion(model(x_batch), y_batch)      # 前向计算 + 计算标量损失
+    loss.backward()                                # 反传，梯度累加到各参数的 .grad
+    optimizer.step()                               # 读取 .grad 更新参数（必须在清零之前）
 ```
 
 这里 `set_to_none=True` 会让参数的 `.grad` 变成 `None`，而不是把现有的梯度张量逐项写成零。下一次反传时，需要的梯度会重新写入。
@@ -261,12 +281,14 @@ for x_batch, y_batch in loader:
 但如果每个小批次的 loss 都是 **8 条样本的平均损失**，我们要的就是四批梯度的**平均值 5**，而不是总和 20。所以每次先把 loss 除以 4 再反传：`.grad` 依次累加 `0.5`、`1`、`1.5`、`2`，最后正好得到 `5`。
 
 ```python
+# 目的：用梯度累积在有限显存下模拟大 batch——4 个 micro-batch 累积梯度后才更新一次参数
+# 预期结果：loss 先除以 4 再反传，.grad 中累积的是 4 批梯度的平均，效果等价于一次用 4×8=32 条样本更新
 # micro_batches 恰好包含 4 个小批次，每批 8 条样本
 optimizer.zero_grad(set_to_none=True)  # 整组开始前，清一次
 
 for x, y in micro_batches:
     loss = criterion(model(x), y)     # 当前 8 条样本的平均损失
-    (loss / 4).backward()             # 加上这一批的梯度贡献
+    (loss / 4).backward()             # 除以累积步数后反传，梯度按批累加到 .grad（中间不清零）
 
 optimizer.step()                      # 4 批都算完，只更新一次
 ```
@@ -279,20 +301,22 @@ optimizer.step()                      # 4 批都算完，只更新一次
 不用 optimizer，纯手动看梯度如何把参数推向正确答案。目标是拟合 `y = 2x + 1`：
 
 ```python
+# 目的：不借助 optimizer，手写线性回归 y = 2x + 1 的梯度下降，看清“前向→反传→更新→清零”的训练内核
+# 预期结果：w、b 从 0 收敛到约 2.0 和 1.0（100 轮约 2.07/0.79，1000 轮约 2.00/0.99）
 import torch
 
-w = torch.tensor([0.0], requires_grad=True)
-b = torch.tensor([0.0], requires_grad=True)
+w = torch.tensor([0.0], requires_grad=True)   # 权重，叶子张量，反传后梯度写入 w.grad
+b = torch.tensor([0.0], requires_grad=True)   # 偏置，同样是叶子张量
 x_train = torch.tensor([1.0, 2.0, 3.0, 4.0])
 y_train = torch.tensor([3.0, 5.0, 7.0, 9.0])
 
 for epoch in range(100):
-    loss = ((w * x_train + b - y_train) ** 2).mean()
-    loss.backward()
+    loss = ((w * x_train + b - y_train) ** 2).mean()  # MSE 损失，标量，可直接 backward
+    loss.backward()                                    # 计算 dloss/dw、dloss/db 并累加到 .grad
     with torch.no_grad():          # 改参数本身不该建图，否则会把更新也记进计算图
-        w -= 0.01 * w.grad
+        w -= 0.01 * w.grad         # 学习率 0.01，沿负梯度方向更新参数
         b -= 0.01 * b.grad
-    w.grad.zero_()
+    w.grad.zero_()                 # 手动清零梯度，防止下一轮累加
     b.grad.zero_()
 
 print(f"学到的模型: y = {w.item():.2f}x + {b.item():.2f}")
@@ -313,21 +337,24 @@ print(f"学到的模型: y = {w.item():.2f}x + {b.item():.2f}")
 **结论**：三个约定缺一不可——先调 `super().__init__()`、子模块挂成属性、用 `model(x)` 而不是 `model.forward(x)`。
 
 ```python
+# 目的：用 nn.Module 定义两层全连接模型，演示三个约定：super().__init__()、子模块挂属性、用 model(x) 调用
+# 预期结果：输出形状 torch.Size([32, 10])；子模块被自动登记，可被 .parameters()/.to() 递归管理
 import torch
 import torch.nn as nn
 
 class SimpleModel(nn.Module):
     def __init__(self, input_dim, hidden_dim, output_dim):
-        super().__init__()
-        self.linear1 = nn.Linear(input_dim, hidden_dim)
+        super().__init__()               # 必须先调用：父类在此建立参数/子模块注册表
+        self.linear1 = nn.Linear(input_dim, hidden_dim)  # 赋值即自动登记进 _modules
         self.relu = nn.ReLU()
         self.linear2 = nn.Linear(hidden_dim, output_dim)
 
     def forward(self, x):
+        # 前向：Linear(784→256) → ReLU → Linear(256→10)
         return self.linear2(self.relu(self.linear1(x)))
 
 model = SimpleModel(784, 256, 10)
-output = model(torch.randn(32, 784))    # 用 model(x)，不要直接调用 forward
+output = model(torch.randn(32, 784))    # 用 model(x)，不要直接调用 forward（会绕过 forward hook）
 print(output.shape)                       # torch.Size([32, 10])
 ```
 
@@ -342,11 +369,13 @@ print(output.shape)                       # torch.Size([32, 10])
 **结论**：三个入口分工明确：`parameters()` 交给优化器、`named_parameters()` 用于筛选和打印、`state_dict()` 用来存盘。
 
 ```python
+# 目的：演示 nn.Module 的三个参数管理入口：named_parameters / parameters / state_dict
+# 预期结果：打印 weight [5, 10] 与 bias [5]，参数量 55；state_dict 键为 ['weight', 'bias']
 model = nn.Linear(10, 5)
 for name, param in model.named_parameters():
     print(f"{name}: {param.shape}")   # weight: [5, 10], bias: [5]
 
-total_params = sum(p.numel() for p in model.parameters())
+total_params = sum(p.numel() for p in model.parameters())  # numel 统计每个参数的元素个数
 print(f"参数量: {total_params}")       # 55
 
 print(model.state_dict().keys())       # odict_keys(['weight', 'bias'])
@@ -367,6 +396,8 @@ print(model.state_dict().keys())       # odict_keys(['weight', 'bias'])
 **结论**：这四个层吃掉了模型绝大部分参数和算力，记住形状约定，读源码就不会卡在维度上。
 
 ```python
+# 目的：认识大模型中最常用的四个基础层：Linear / Embedding / LayerNorm / Dropout
+# 预期结果：创建各层并验证形状，如 Embedding 将 2 个 token id 映射为 [2, 768] 的稠密向量
 import torch
 import torch.nn as nn
 
@@ -377,7 +408,7 @@ linear = nn.Linear(512, 256)
 embedding = nn.Embedding(num_embeddings=50000, embedding_dim=768)
 print(embedding(torch.tensor([0, 42])).shape)   # torch.Size([2, 768])
 
-# nn.LayerNorm：Transformer 每个子层后都有，稳定训练
+# nn.LayerNorm：Transformer 每个子层后都有，稳定训练（归一化最后一维）
 layer_norm = nn.LayerNorm(768)
 
 # nn.Dropout：训练时随机丢弃神经元，model.eval() 后自动关闭
@@ -398,13 +429,15 @@ dropout = nn.Dropout(p=0.1)
 **结论**：把层拼起来就是模型，参数量可以逐层手算——这个算法就是第 5 章估显存的起点。
 
 ```python
+# 目的：组合两个 Linear + ReLU + Dropout 构建两层 MLP，并手算参数量
+# 预期结果：参数量 203,530（784×256+256 加上 256×10+10），输入 [64, 784] 输出 [64, 10]
 class TwoLayerMLP(nn.Module):
     def __init__(self, input_dim, hidden_dim, output_dim, dropout=0.1):
         super().__init__()
-        self.fc1 = nn.Linear(input_dim, hidden_dim)
+        self.fc1 = nn.Linear(input_dim, hidden_dim)   # 784 → 256
         self.relu = nn.ReLU()
-        self.dropout = nn.Dropout(dropout)
-        self.fc2 = nn.Linear(hidden_dim, output_dim)
+        self.dropout = nn.Dropout(dropout)            # 训练时随机置零，eval 模式关闭
+        self.fc2 = nn.Linear(hidden_dim, output_dim)  # 256 → 10
 
     def forward(self, x):
         return self.fc2(self.dropout(self.relu(self.fc1(x))))
@@ -432,6 +465,8 @@ print(model(torch.randn(64, 784)).shape)  # torch.Size([64, 10])
 | `DataLoader` | 定义“怎么分 batch 喂给模型”（batching、shuffling、多进程加载） |
 
 ```python
+# 目的：自定义 Dataset（描述有哪些数据、怎么取一条）并用 DataLoader 负责分 batch、打乱和多进程加载
+# 预期结果：得到可迭代的 loader，每批 64 条样本（1000 条数据、drop_last=True 丢弃最后不足一批的 40 条）
 import torch
 from torch.utils.data import Dataset, DataLoader
 
@@ -439,11 +474,12 @@ class SimpleDataset(Dataset):
     def __init__(self, data, labels):
         self.data, self.labels = data, labels
     def __len__(self):
-        return len(self.data)
+        return len(self.data)                    # 数据集总样本数
     def __getitem__(self, idx):
-        return self.data[idx], self.labels[idx]
+        return self.data[idx], self.labels[idx]  # 按索引返回一条 (样本, 标签)
 
 dataset = SimpleDataset(torch.randn(1000, 784), torch.randint(0, 10, (1000,)))
+# num_workers=4 多进程预取防止 GPU 饥饿；pin_memory 锁页内存加速 H2D 拷贝；drop_last 丢弃不足一个 batch 的尾部
 loader = DataLoader(dataset, batch_size=64, shuffle=True,
                     num_workers=4, pin_memory=True, drop_last=True)
 ```
@@ -480,11 +516,13 @@ forward → loss → backward → optimizer.step() → optimizer.zero_grad()
 **结论**：调度器只做一件事——让学习率随训练推进变小，前期敢走、后期敢停。
 
 ```python
+# 目的：为优化器配置学习率调度器，让学习率随训练推进逐步衰减
+# 预期结果：StepLR 每 10 个 epoch 把 lr 乘 0.1；CosineAnnealingLR 在 T_max=100 个 epoch 内按余弦曲线平滑降到接近 0
 optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
 # 常用调度器（二选一）
 scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.1)
 scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=100)
-# 每个 epoch 结束后调用 scheduler.step()
+# 每个 epoch 结束后调用 scheduler.step()（StepLR/Cosine 按 epoch 调用；OneCycle/warmup 按 step 调用）
 ```
 
 `StepLR` 是每 10 个 epoch 把学习率乘 0.1，简单粗暴；`CosineAnnealingLR` 按余弦曲线从初始值平滑降到接近 0，是现在最常用的——前期大步走，后期小步收敛，不会像固定学习率那样在最优解附近震荡。
@@ -498,17 +536,19 @@ scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=100)
 **结论**：断点恢复要存的不只是权重，**优化器状态和训练进度一样不能少**。
 
 ```python
+# 目的：演示完整 checkpoint 的保存与加载（模型权重 + 优化器状态 + 训练进度）
+# 预期结果：生成 checkpoint.pt；恢复后权重、AdamW 动量与 epoch/loss 都能接着训练而不丢状态
 # 保存（模型 + 优化器 + 训练进度，断点恢复需要全部保存）
 torch.save({
-    'epoch': epoch, 'model_state_dict': model.state_dict(),
-    'optimizer_state_dict': optimizer.state_dict(), 'loss': avg_loss,
+    'epoch': epoch, 'model_state_dict': model.state_dict(),       # 模型权重与训练进度
+    'optimizer_state_dict': optimizer.state_dict(), 'loss': avg_loss,  # 优化器动量状态与当前 loss
 }, 'checkpoint.pt')
 
 # 加载（PyTorch 2.6 起 weights_only 默认为 True，只放行张量、基础类型和字典；
 # epoch、loss 是 int/float，不受影响；若存了 numpy 数组或自定义对象才需要关掉）
 ckpt = torch.load('checkpoint.pt', weights_only=False)
-model.load_state_dict(ckpt['model_state_dict'])
-optimizer.load_state_dict(ckpt['optimizer_state_dict'])
+model.load_state_dict(ckpt['model_state_dict'])          # 恢复模型参数
+optimizer.load_state_dict(ckpt['optimizer_state_dict'])  # 恢复优化器状态（如 Adam 一/二阶动量）
 ```
 
 **关于 `weights_only`**：2.6 之前默认 `False`，走完整 pickle（Python 的通用序列化格式，能把几乎任何对象存成字节流。加载时可以执行任意代码，所以不安全）；2.6 起默认 `True`，不许反序列化过程动态导入任何东西，增强安全性。上面这个 checkpoint 里只有张量、int、float、dict，全部在白名单内【允许导入的】——实测 `weights_only=True` 能正常加载。真会报 `UnpicklingError` 的是塞了 numpy 数组、`argparse.Namespace`、自定义配置类的存档，那时才需要显式传 `False`。
@@ -522,6 +562,8 @@ optimizer.load_state_dict(ckpt['optimizer_state_dict'])
 把前面所有零件串起来，这是最小可用的训练骨架：
 
 ```python
+# 目的：把 Dataset/DataLoader、模型、训练五步、验证、checkpoint 串成最小可用的训练脚本（MNIST 分类）
+# 预期结果：运行后在 ./checkpoints 生成 last.pt（可续训）与 best_model.pt（最佳验证精度权重），并逐 epoch 打印 loss/acc
 import os
 import argparse
 import torch
@@ -534,6 +576,7 @@ from torchvision import datasets, transforms
 class MLP(nn.Module):
     def __init__(self):
         super().__init__()
+        # Sequential 按顺序串联各层：Flatten 把 [B,1,28,28] 展平为 [B,784]
         self.net = nn.Sequential(
             nn.Flatten(),
             nn.Linear(784, 256),
@@ -554,11 +597,11 @@ def save_checkpoint(path, epoch, model, optimizer, scheduler, best_acc):
         "optimizer": optimizer.state_dict(),
         "scheduler": scheduler.state_dict(),
         "best_acc": best_acc,
-        "rng_cpu": torch.get_rng_state(),
+        "rng_cpu": torch.get_rng_state(),                 # 保存 RNG 状态，续训时数据打乱/dropout 可复现
         "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
     }
     tmp = path + ".tmp"
-    torch.save(state, tmp)
+    torch.save(state, tmp)            # 先写临时文件
     os.replace(tmp, path)          # 原子替换,避免写到一半崩溃损坏旧存档
 
 
@@ -567,28 +610,28 @@ def load_checkpoint(path, model, optimizer, scheduler):
     # 先加载到 CPU:RNG 状态必须是 CPU 上的 ByteTensor;
     # optimizer.load_state_dict 会自动把状态搬到参数所在设备
     ckpt = torch.load(path, map_location="cpu", weights_only=True)
-    model.load_state_dict(ckpt["model"])
-    optimizer.load_state_dict(ckpt["optimizer"])
-    scheduler.load_state_dict(ckpt["scheduler"])
-    torch.set_rng_state(ckpt["rng_cpu"])   
+    model.load_state_dict(ckpt["model"])            # 恢复权重
+    optimizer.load_state_dict(ckpt["optimizer"])    # 恢复优化器动量
+    scheduler.load_state_dict(ckpt["scheduler"])    # 恢复学习率进度
+    torch.set_rng_state(ckpt["rng_cpu"])            # 恢复 CPU 随机数状态
     if ckpt["rng_cuda"] is not None and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all(ckpt["rng_cuda"])
+        torch.cuda.set_rng_state_all(ckpt["rng_cuda"])  # 恢复各 GPU 随机数状态
     return ckpt["epoch"] + 1, ckpt["best_acc"]   # 返回下一个起始 epoch
 
 
 # ---------------- 评估 ----------------
-@torch.no_grad()
+@torch.no_grad()   # 验证阶段不建计算图，省显存也省时间
 def evaluate(model, loader, criterion, device):
-    model.eval()
-    loss_sum = torch.zeros((), device=device)
+    model.eval()   # 关闭 Dropout、BN 改用 running 统计量
+    loss_sum = torch.zeros((), device=device)   # 标量累加器放 GPU，避免每 batch 同步回 CPU
     correct = torch.zeros((), device=device)
     n = 0
     for images, labels in loader:
         images = images.to(device, non_blocking=True)
         labels = labels.to(device, non_blocking=True)
         logits = model(images)
-        loss_sum += criterion(logits, labels) * labels.size(0)
-        correct += (logits.argmax(1) == labels).sum()
+        loss_sum += criterion(logits, labels) * labels.size(0)  # 按样本数加权还原总损失
+        correct += (logits.argmax(1) == labels).sum()           # 统计预测正确的样本数
         n += labels.size(0)
     # 整个评估只同步一次
     return loss_sum.item() / n, correct.item() / n
@@ -607,15 +650,15 @@ def main():
     parser.add_argument("--resume", type=str, default=None, help="checkpoint 路径")
     args = parser.parse_args()
 
-    torch.manual_seed(args.seed)
+    torch.manual_seed(args.seed)                   # 固定随机种子，保证实验可复现
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_cuda = device.type == "cuda"
-    os.makedirs(args.ckpt_dir, exist_ok=True)
+    os.makedirs(args.ckpt_dir, exist_ok=True)      # 确保 checkpoint 目录存在
 
     # 数据
     transform = transforms.Compose([
-        transforms.ToTensor(),
-        transforms.Normalize((0.1307,), (0.3081,)),
+        transforms.ToTensor(),                     # PIL 图像 → [0,1] 范围的 Tensor
+        transforms.Normalize((0.1307,), (0.3081,)),  # 用 MNIST 全局均值/标准差做标准化
     ])
     train_set = datasets.MNIST("./data", train=True, download=True, transform=transform)
     test_set = datasets.MNIST("./data", train=False, download=True, transform=transform)
@@ -623,26 +666,26 @@ def main():
     loader_kwargs = dict(
         batch_size=args.batch_size,
         num_workers=args.workers,
-        pin_memory=use_cuda,                         # 只有用 GPU 时才有意义
+        pin_memory=use_cuda,                         # 只有用 GPU 时才有意义（锁页内存加速 H2D）
         persistent_workers=args.workers > 0,         # 避免每个 epoch 重建 worker
     )
-    train_loader = DataLoader(train_set, shuffle=True, **loader_kwargs)
-    test_loader = DataLoader(test_set, shuffle=False, **loader_kwargs)
+    train_loader = DataLoader(train_set, shuffle=True, **loader_kwargs)   # 训练集每 epoch 打乱
+    test_loader = DataLoader(test_set, shuffle=False, **loader_kwargs)    # 验证集无需打乱
 
     # 模型 / 优化器 / 调度器
     model = MLP().to(device)
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss()              # 内部含 log_softmax，输入应为 raw logits
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
     start_epoch, best_acc = 0, 0.0
-    if args.resume:
+    if args.resume:                                # 断点续训：恢复模型/优化器/调度器/RNG 状态
         start_epoch, best_acc = load_checkpoint(args.resume, model, optimizer, scheduler)
         print(f"Resumed from {args.resume}, start at epoch {start_epoch + 1}")
 
     # 训练
     for epoch in range(start_epoch, args.epochs):
-        model.train()
+        model.train()                              # 开启 Dropout 等训练行为
         loss_sum = torch.zeros((), device=device)    # 累加器放在 GPU 上
         seen = 0
 
@@ -650,20 +693,20 @@ def main():
             images = images.to(device, non_blocking=True)
             labels = labels.to(device, non_blocking=True)
 
-            loss = criterion(model(images), labels)
-            loss.backward()
-            optimizer.step()
+            loss = criterion(model(images), labels)  # 前向 + 交叉熵损失
+            loss.backward()                          # 反传，梯度写入 .grad
+            optimizer.step()                         # 用当前梯度更新参数
             optimizer.zero_grad(set_to_none=True) #set_to_none: 少一次清零写显存操作
 
             bs = labels.size(0)
             loss_sum += loss.detach() * bs      # detach:不让计算图被累加操作一直挂着    # 按样本数加权,最后一个小 batch 也准确
             seen += bs
 
-            if step % args.log_every == 0:           # 只在需要打印时才同步
+            if step % args.log_every == 0:           # 只在需要打印时才同步（.item 会触发同步）
                 print(f"  [ep {epoch + 1}] step {step}/{len(train_loader)} "
                       f"loss {loss.item():.4f}")
 
-        scheduler.step()
+        scheduler.step()                             # 每个 epoch 末尾推进学习率
         train_loss = loss_sum.item() / seen          # 每个 epoch 同步一次
 
         val_loss, val_acc = evaluate(model, test_loader, criterion, device)
@@ -697,8 +740,10 @@ if __name__ == "__main__":   # num_workers>0 时,Windows/macOS 必须有这个�
 **结论**：模型和数据必须在同一设备上。报错信息很直白，但真出问题时，漏搬的那个张量通常来自数据管道。
 
 ```python
+# 目的：演示模型与输入数据放到同一设备后再做前向计算
+# 预期结果：model(x) 正常返回 [32, 10]；若模型在 cuda 而数据在 cpu，会报 Expected all tensors to be on the same device
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-model = nn.Linear(100, 10).to(device)
+model = nn.Linear(100, 10).to(device)   # 参数搬到目标设备
 x = torch.randn(32, 100).to(device)     # 模型和数据必须在同一设备上
 y = model(x)
 ```
@@ -710,13 +755,15 @@ y = model(x)
 **核心思路**：前向和反向用低精度加速计算，参数更新用高精度保证不丢信息。类比：算草稿用铅笔（快），写定稿用钢笔（准）。
 
 ```python
+# 目的：对比 bf16 与 fp16 两种混合精度训练写法，理解 autocast 与 GradScaler 的分工
+# 预期结果：前向/反向以低精度加速，权重与参数更新保持 fp32；fp16 由 GradScaler 缩放梯度避免下溢
 # BF16 混合精度（推荐，Ampere+ GPU，不需要 GradScaler）
 for images, labels in train_loader:
     images, labels = images.to(device), labels.to(device)
-    with torch.autocast(device_type='cuda', dtype=torch.bfloat16):
+    with torch.autocast(device_type='cuda', dtype=torch.bfloat16):   # 按算子自动选择低精度或 fp32
         loss = nn.functional.cross_entropy(model(images), labels)
-    loss.backward()
-    optimizer.step()
+    loss.backward()        # 反向自动沿用 autocast 记录的策略
+    optimizer.step()       # 以 fp32 主权重更新参数
     optimizer.zero_grad()
 
 # FP16 混合精度（需要 GradScaler 防止梯度下溢）
@@ -724,10 +771,10 @@ scaler = torch.cuda.amp.GradScaler()          # 新版写法：torch.amp.GradSca
 for images, labels in train_loader:
     images, labels = images.to(device), labels.to(device)
     with torch.autocast(device_type='cuda', dtype=torch.float16):
-        loss = nn.functional.cross_entropy(model(images), labels)
-    scaler.scale(loss).backward()
-    scaler.step(optimizer)
-    scaler.update()
+        loss = nn.functional.cross_entropy(model(images), labels)   # 前向在 fp16 下计算
+    scaler.scale(loss).backward()   # 反传前把 loss 乘 scale，梯度整体放大避免下溢为 0
+    scaler.step(optimizer)          # 内部先 unscale 回真实梯度再更新；遇 inf/nan 跳过并调低 scale
+    scaler.update()                 # 根据本步是否溢出调整下一轮的 scale
     optimizer.zero_grad()
 ```
 
@@ -748,11 +795,13 @@ for images, labels in train_loader:
 **结论**：`allocated` 是张量真实占用，`reserved` 是缓存池 向 驱动要的总量——**两者差值就是碎片和空闲块**，OOM 时先分清是哪一种。
 
 ```python
-print(f"已分配: {torch.cuda.memory_allocated() / 1024**3:.2f} GB")
+# 目的：观测 GPU 显存分配情况（当前/峰值/汇总），并演示重置峰值统计以单独测量某段代码
+# 预期结果：打印已分配与峰值显存（GB）及 memory_summary 分配池信息；reset 后运行目标代码可得到该段独立峰值
+print(f"已分配: {torch.cuda.memory_allocated() / 1024**3:.2f} GB")   # 张量实际占用
 print(f"峰值:   {torch.cuda.max_memory_allocated() / 1024**3:.2f} GB")
-print(torch.cuda.memory_summary(abbreviated=True))
+print(torch.cuda.memory_summary(abbreviated=True))   # 含 allocated / reserved 等分配池详情
 
-torch.cuda.reset_peak_memory_stats()
+torch.cuda.reset_peak_memory_stats()   # 只重置峰值计数器，不释放已占用的显存
 # ... 运行目标代码 ...
 print(f"峰值: {torch.cuda.max_memory_allocated() / 1024**3:.2f} GB")
 ```
@@ -768,6 +817,8 @@ OOM 时的排查顺序：先看 `reserved` 是否已经顶到卡的上限。顶�
 **结论**：autocast 只压缩激活值，权重和优化器状态仍是 fp32，所以在下面的实验条件下省的是 30% 上下，不是 50%。
 
 ```python
+# 目的：对比同一模型/批次在 FP32 与 BF16 autocast 下单步训练的峰值显存，量化混合精度的真实节省
+# 预期结果：打印 FP32、BF16 峰值及节省比例（A100 参考：1881.6 MB vs 1246.6 MB，节省约 33.7%）
 import torch
 import torch.nn as nn
 
@@ -778,7 +829,7 @@ criterion = nn.CrossEntropyLoss()
 # batch 要足够大，让激活值成为显存主项。混合精度不会缩小 FP32 权重和优化器状态，
 # batch 太小时这部分固定开销会完全掩盖激活值的收益，甚至出现"负节省"
 BATCH = 65536
-data = torch.randn(BATCH, 1024, device=device)
+data = torch.randn(BATCH, 1024, device=device)       # 大 batch 输入，放大激活值占比
 labels = torch.randint(0, 10, (BATCH,), device=device)
 
 def make_model():
@@ -787,26 +838,27 @@ def make_model():
                          nn.Linear(1024, 10)).to(device)
 
 def step_peak(amp_dtype=None):
+    # 每次重新构建模型/优化器，独立测量一次完整训练步的峰值显存
     model = make_model()
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3)
-    torch.cuda.synchronize()
-    torch.cuda.reset_peak_memory_stats()
+    torch.cuda.synchronize()                  # 等之前异步的 kernel 完成，避免干扰本轮到峰值
+    torch.cuda.reset_peak_memory_stats()      # 只重置峰值计数
     if amp_dtype is None:
         loss = criterion(model(data), labels)
     else:
-        with torch.autocast(device_type='cuda', dtype=amp_dtype):
+        with torch.autocast(device_type='cuda', dtype=amp_dtype):  # 前向在低精度下执行
             loss = criterion(model(data), labels)
-    loss.backward()
+    loss.backward()                           # 反传（构建激活/梯度峰值的关键阶段）
     opt.step(); opt.zero_grad(set_to_none=True)
     torch.cuda.synchronize()
-    peak = torch.cuda.max_memory_allocated() / 1024**2
+    peak = torch.cuda.max_memory_allocated() / 1024**2   # 单位 MB
     # 关键：必须真正释放本轮的模型和优化器状态，否则会叠加到下一轮的峰值里
     del model, opt, loss
     torch.cuda.empty_cache()
     return peak
 
-fp32_peak = step_peak(None)
-bf16_peak = step_peak(torch.bfloat16)
+fp32_peak = step_peak(None)                    # 基线：纯 FP32
+bf16_peak = step_peak(torch.bfloat16)          # 实验组：BF16 autocast
 print(f"FP32: {fp32_peak:.1f} MB | BF16: {bf16_peak:.1f} MB | 节省: {(1-bf16_peak/fp32_peak)*100:.1f}%")
 # 参考输出（A100 80GB 上测得，换卡数字会变，比例大致不变）：
 # FP32: 1881.6 MB | BF16: 1246.6 MB | 节省: 33.7%
@@ -841,15 +893,17 @@ Python 侧调用一个 CUDA 算子时，并不会等它算完：kernel 被塞进
 **结论**：能不能看出问题，取决于 `activities`、`record_shapes`、`profile_memory` 给没给全，以及 `record_function` 打得够不够细。
 
 ```python
+# 目的：用 torch.profiler 采集 CPU+CUDA 活动、张量形状与显存数据，并用 record_function 给前向/反向打标签
+# 预期结果：打印按 CUDA 总耗时排序的 Top-10 算子表（key_averages），据此定位最耗时的算子
 import torch
 from torch.profiler import profile, record_function, ProfilerActivity
 
 model = torch.nn.Linear(1024, 1024).cuda()
 x = torch.randn(64, 1024).cuda()
 
-with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
-             record_shapes=True, profile_memory=True) as prof:
-    with record_function("forward_pass"):
+with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],   # 同时采 CPU 与 GPU
+             record_shapes=True, profile_memory=True) as prof:           # 记录张量形状与显存
+    with record_function("forward_pass"):     # 自定义事件名，便于在表中聚合这段耗时
         output = model(x)
     with record_function("backward_pass"):
         output.sum().backward()
@@ -894,10 +948,12 @@ print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=10))
 **结论**：`.item()`、`print(tensor)` 这类取值操作会打断流水线，日志必须降频。
 
 ```python
+# 目的：对比“每步同步取 loss”与“降频记录日志”两种写法对训练流水线的影响
+# 预期结果：两者输出同样的 loss，但前者每步触发隐式同步打断 GPU 流水线，后者每 100 步才同步一次
 # 不好：每步都同步
 for batch in dataloader:
     loss = train_step(batch)
-    print(f"loss: {loss.item()}")       # 每步同步！
+    print(f"loss: {loss.item()}")       # 每步同步！.item() 要把 GPU 标量取回 CPU，必须等待流清空
 
 # 好：每 100 步记录一次
 for i, batch in enumerate(dataloader):
@@ -913,6 +969,8 @@ for i, batch in enumerate(dataloader):
 **一句话**：用 `record_function` 把一个 step 切成四段，各段占比一眼可见。
 
 ```python
+# 目的：对一个训练 step 按 data_to_gpu / forward / backward / optimizer_step 四段做 profiler 分段计时
+# 预期结果：打印按 CUDA 耗时排序的算子表并导出 trace.json，可在 chrome://tracing 查看各段占比与 GPU 空隙
 import torch
 import torch.nn as nn
 from torch.profiler import profile, record_function, ProfilerActivity
@@ -926,7 +984,7 @@ criterion = nn.CrossEntropyLoss()
 data = torch.randn(128, 1024, device=device)
 labels = torch.randint(0, 10, (128,), device=device)
 
-# warmup（避免首次调用的初始化开销）
+# warmup（避免首次调用的初始化开销：cuDNN 选算法、显存池扩容等）
 for _ in range(3):
     criterion(model(data), labels).backward()
     optimizer.step(); optimizer.zero_grad()
@@ -935,7 +993,7 @@ for _ in range(3):
 with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
              record_shapes=True, profile_memory=True) as prof:
     with record_function("data_to_gpu"):
-        d = torch.randn(128, 1024).to(device)
+        d = torch.randn(128, 1024).to(device)        # 模拟主机到设备的数据搬运
         l = torch.randint(0, 10, (128,)).to(device)
     with record_function("forward"):
         loss = criterion(model(d), l)

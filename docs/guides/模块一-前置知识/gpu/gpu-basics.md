@@ -276,6 +276,9 @@ CUDA 程序以 **Kernel** 为单位在 GPU 上执行。Kernel 的线程按三级
 下面是一个向量加法的 CUDA Kernel，展示 CUDA 的基本编程范式：
 
 ```c
+// 目的：演示 CUDA 最基本的编程范式——用 blockIdx/blockDim/threadIdx 把一维向量加法的 N 个元素映射到并行线程上。
+// 预期结果：启动 ⌈N/256⌉ 个 Block、每个 Block 256 个线程，每个线程算出唯一全局下标 idx，把 C[idx] 写成 A[idx] + B[idx]；
+//           越界线程被 if 拦截不写内存。示例省略了 cudaMalloc / cudaMemcpy 等主机与设备间的数据搬运与释放。
 // 向量加法 Kernel：C[i] = A[i] + B[i]
 __global__ void vecAdd(float *A, float *B, float *C, int N) {
     // 计算当前线程负责的全局索引
@@ -289,11 +292,14 @@ __global__ void vecAdd(float *A, float *B, float *C, int N) {
 
 // 主机端启动 Kernel
 int main() {
+    // 向量长度（元素个数）
     int N = 1000000;
     int threadsPerBlock = 256;
+    // 向上取整的 Block 数：保证最后一个不满 256 线程的 Block 也能覆盖尾部元素，多出的线程靠边界检查屏蔽
     int blocksPerGrid = (N + threadsPerBlock - 1) / threadsPerBlock;
 
     // <<<Grid 维度, Block 维度>>>
+    // 启动配置：<<<Grid 中的 Block 数, 每个 Block 的线程数>>>；这里假设 d_A/d_B/d_C 已分配并拷贝好数据
     vecAdd<<<blocksPerGrid, threadsPerBlock>>>(d_A, d_B, d_C, N);
     return 0;
 }
@@ -320,6 +326,9 @@ CUDA 编程中不同的变量声明对应不同的硬件存储：
 大多数 AI Infra 工程师日常并不直接写 CUDA C，而是通过 PyTorch 等框架间接调用。理解底层 CUDA 有助于写出更高效的 PyTorch 代码：
 
 ```python
+# 目的：用 PyTorch 对比同一 4096×4096 矩阵乘法在 CPU 与 GPU 上的耗时，直观感受 GPU 的吞吐优势。
+# 预期结果：先打印 GPU 名称、SM 数量与显存，最后一行打印 “CPU: xx ms | GPU: xx ms | 加速比: xx.x x”。
+# 注意：CUDA 内核异步执行，计时前后必须 torch.cuda.synchronize()，否则只量到 CPU 提交任务的耗时。
 import torch
 import time
 
@@ -331,24 +340,30 @@ if torch.cuda.is_available():
     print(f"显存: {gpu.total_memory / 1024**3:.1f} GB")
 
 # CPU vs GPU 矩阵乘法性能对比
+# 4096×4096 的 FP32 矩阵约 64 MB，一次乘法计算量 2N³ ≈ 1.37e11 FLOPs，足以摊薄启动与拷贝开销
 N = 4096
 A_cpu = torch.randn(N, N)
 B_cpu = torch.randn(N, N)
+# 把随机矩阵从主机内存拷贝到显存（H2D）
 A_gpu = A_cpu.cuda()
 B_gpu = B_cpu.cuda()
 
 # 预热
+# 首次调用会触发 cuBLAS 初始化与 GPU 时钟爬升，先空跑一次把它排除在计时之外
 torch.mm(A_gpu, B_gpu)
 torch.cuda.synchronize()
 
 # 计时
+# CPU 侧是同步调用，直接用 perf_counter 包住 torch.mm 即可量到真实耗时
 start = time.perf_counter()
 C_cpu = torch.mm(A_cpu, B_cpu)
 cpu_time = time.perf_counter() - start
 
+# 先等 GPU 上预热的内核执行完，避免把预热时间混进下面的 GPU 计时
 torch.cuda.synchronize()
 start = time.perf_counter()
 C_gpu = torch.mm(A_gpu, B_gpu)
+# 同步等待 GPU 真正算完，perf_counter 量到的才是 GPU 执行时间
 torch.cuda.synchronize()
 gpu_time = time.perf_counter() - start
 
@@ -486,6 +501,8 @@ $$
 📌 **关键点**：在设计分布式训练策略时，应该让通信量大的并行维度（如张量并行）放在高带宽的机内 NVLink 上，通信量相对较小的并行维度（如数据并行、流水线并行）放在机间 InfiniBand 上。
 
 ```bash
+# 目的：确认多卡之间的互联拓扑（NVLink / NVSwitch / PCIe / 跨 NUMA），为并行策略选择提供依据。
+# 预期结果：topo -m 打印 GPU 两两之间的连接类型矩阵（如 NV18、NV12、PIX、SYS）；nvlink -s 打印每条 NVLink 的状态与流量统计。
 # 查看 GPU 拓扑信息
 nvidia-smi topo -m
 

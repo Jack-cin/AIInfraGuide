@@ -1,16 +1,22 @@
 ---
+// 目的：博客列表页（/blog），以卡片网格展示全部已发布文章（最新在前）。
+// 数据来源：posts 集合（过滤 draft），按 pubDate 降序排序。
+// 输出/结果：无文章时显示「暂无文章」；否则渲染含封面图（可选）、标签、标题、摘要、日期的卡片，链接到详情页。
 import Layout from '../../layouts/Layout.astro';
 import { getCollection } from 'astro:content';
 
+// 读取非草稿博客并按发布日期倒序（b - a 使最新文章排最前）
 const posts = (await getCollection('posts', ({ data }) => !data.draft))
   .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 
+// 拼接部署 BASE_URL 前缀
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 ---
 
+<!-- 三栏响应式网格（移动 1 列 / md 2 列 / lg 3 列）；有 heroImage 时才渲染顶部封面 -->
 <Layout title="博客 - AIInfraGuide" description="AIInfraGuide 博客文章列表">
   <section class="py-20">
     <div class="max-w-7xl mx-auto px-6">

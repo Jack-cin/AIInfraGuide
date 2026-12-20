@@ -1,8 +1,12 @@
 ---
+// 目的：推理优化模块落地页（/inference），把布局与模块渲染委托给 ModuleLanding 组件。
+// 输入：category='inference-optimization' 决定读取哪类教程与模块元数据；urlPrefix='/inference' 决定文章链接前缀。
+// 输出/结果：带站点标题/描述的推理优化模块首页。
 import Layout from '../../layouts/Layout.astro';
 import ModuleLanding from '../../components/ModuleLanding.astro';
 ---
 
+<!-- Layout 提供标题与 SEO 描述，ModuleLanding 根据分类自动生成 Hero、章节目录、延伸资源与学习建议 -->
 <Layout title="推理优化 - AIInfraGuide" description="模型压缩、量化加速与推理引擎优化技术">
   <ModuleLanding category="inference-optimization" urlPrefix="/inference" />
 </Layout>

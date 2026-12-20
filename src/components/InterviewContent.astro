@@ -1,4 +1,9 @@
 ---
+// 目的：面试宝典文章详情页的三栏布局组件（左侧公司侧边栏 + 中间面经正文 + 右侧目录 TOC）。
+// 输入（Props）：entry（当前 interview 集合条目）、allInterviews（按公司顺序展平后的全部面经，用于上/下一篇）、
+//               urlPrefix（文章 URL 前缀，如 '/interview'）。
+// 输出/结果：渲染面经头部（梯队徽章、公司、面试类型、轮次、发布日期、标题、简介、标签）、
+//            Markdown 正文、上一篇/下一篇导航与右侧目录。
 import { type CollectionEntry, render } from 'astro:content';
 import InterviewSidebar from './InterviewSidebar.astro';
 import TableOfContents from './TableOfContents.astro';
@@ -11,20 +16,25 @@ interface Props {
 }
 
 const { entry, allInterviews, urlPrefix } = Astro.props;
+// 构建期渲染 Markdown 正文并抽取标题供右侧 TOC 使用
 const { Content, headings } = await render(entry);
 
+// 梯队 -> 展示标签与主题色（如 T0/T1…），未知梯队兜底用灰色
 const tierMeta = TIER_META[entry.data.tier] ?? { label: entry.data.tier, color: '#6B7280' };
 
+// 在展平后的面经列表中定位当前文章，得到上一篇/下一篇（首尾越界时为 null）
 const currentIndex = allInterviews.findIndex((i) => i.id === entry.id);
 const prevEntry = currentIndex > 0 ? allInterviews[currentIndex - 1] : null;
 const nextEntry = currentIndex < allInterviews.length - 1 ? allInterviews[currentIndex + 1] : null;
 
+// 拼接部署 BASE_URL 前缀，兼容子路径部署
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 ---
 
+<!-- 三栏布局：左侧面经导航（lg+ 显示）、中间正文、右侧 TOC（xl+ 显示） -->
 <div class="max-w-[1800px] mx-auto px-6 lg:pl-3 py-12 flex gap-8 xl:gap-10">
   <!-- Left Sidebar -->
   <aside class="hidden lg:block">
@@ -33,6 +43,7 @@ const getPath = (path: string) => {
 
   <!-- Main Content -->
   <article class="flex-1 min-w-0">
+    <!-- 文章头部：梯队徽章（按 tierMeta.color 着色）+ 公司/面试类型/轮次（无意义默认值「综合」「未知」时不显示）+ 日期 -->
     <!-- Article Header -->
     <header class="mb-10 pb-8 border-b border-gray-200 dark:border-white/[0.06]">
       <div class="flex items-center gap-3 mb-5 flex-wrap">
@@ -83,6 +94,7 @@ const getPath = (path: string) => {
       )}
     </header>
 
+    <!-- 正文：Tailwind Typography(prose) 样式定制的 Markdown 内容 -->
     <!-- Article Body -->
     <div
       class="prose prose-gray dark:prose-invert max-w-none
@@ -102,6 +114,7 @@ const getPath = (path: string) => {
       <Content />
     </div>
 
+    <!-- 上一篇/下一篇：按 allInterviews 顺序前后切换，缺失侧用空 <div /> 占位 -->
     <!-- Prev/Next Navigation -->
     <nav class="mt-16 pt-8 border-t border-gray-200 dark:border-white/[0.06] grid grid-cols-2 gap-4">
       {prevEntry ? (
@@ -139,6 +152,7 @@ const getPath = (path: string) => {
     </nav>
   </article>
 
+  <!-- 右侧目录：基于正文标题列表实现的滚动高亮 TOC -->
   <!-- Right Sidebar: TOC -->
   <aside class="hidden xl:block">
     <TableOfContents headings={headings} />

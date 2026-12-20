@@ -1,8 +1,12 @@
 ---
+// 目的：分布式训练模块落地页（/distributed），把布局与模块渲染委托给 ModuleLanding 组件。
+// 输入：category='distributed-training' 决定读取哪类教程与模块元数据；urlPrefix='/distributed' 决定文章链接前缀。
+// 输出/结果：带站点标题/描述的分布式训练模块首页。
 import Layout from '../../layouts/Layout.astro';
 import ModuleLanding from '../../components/ModuleLanding.astro';
 ---
 
+<!-- Layout 提供标题与 SEO 描述，ModuleLanding 根据分类自动生成 Hero、章节目录、延伸资源与学习建议 -->
 <Layout title="分布式训练 - AIInfraGuide" description="数据并行、模型并行与大规模分布式训练技术">
   <ModuleLanding category="distributed-training" urlPrefix="/distributed" />
 </Layout>

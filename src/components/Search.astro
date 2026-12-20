@@ -1,7 +1,11 @@
 ---
+// 目的：全站搜索弹窗组件，基于构建时生成的 Pagefind 静态索引实现客户端全文搜索（无后端）。
+// 交互：Cmd/Ctrl+K 或点击顶栏搜索按钮（派发 open-search 事件）打开；Esc、点击关闭按钮或遮罩关闭。
+// 优化：Pagefind UI 脚本与初始化在首次打开时才懒加载，避免拖慢首屏。
 import '@pagefind/default-ui/css/ui.css';
 ---
 
+<!-- 搜索弹窗：默认 hidden；打开时切换为 flex 居中显示，内部 #search 容器挂载 Pagefind UI -->
 <div id="search-modal" class="fixed inset-0 z-[100] hidden items-start justify-center pt-20 pb-10 px-4 bg-gray-900/50 backdrop-blur-sm">
   <div class="relative w-full max-w-2xl bg-white dark:bg-gray-900 rounded-2xl shadow-2xl ring-1 ring-black/5 overflow-hidden flex flex-col max-h-full">
     <div class="p-4 border-b border-gray-100 dark:border-white/10 flex justify-between items-center">
@@ -17,8 +21,10 @@ import '@pagefind/default-ui/css/ui.css';
 </div>
 
 <script>
+  // initialized 标记 Pagefind UI 是否已实例化，防止重复挂载/重复加载脚本
   let initialized = false;
 
+  // 用中文界面文案实例化 PagefindUI 到 #search；baseUrl 指向 Pagefind 索引所在目录（兼容 BASE_URL 子路径）
   const initPagefind = async () => {
     if (initialized || !('PagefindUI' in window)) return;
 
@@ -43,12 +49,14 @@ import '@pagefind/default-ui/css/ui.css';
     });
     initialized = true;
 
+    // 渲染完成后延迟聚焦搜索输入框（等待 Pagefind 完成 DOM 插入）
     setTimeout(() => {
       const input = document.querySelector('.pagefind-ui__search-input') as HTMLInputElement;
       if (input) input.focus();
     }, 100);
   };
 
+  // 打开弹窗：显示遮罩、锁定 body 滚动；首次打开时动态插入 /pagefind/pagefind-ui.js 并在加载后初始化
   const openSearch = () => {
     document.getElementById('search-modal')?.classList.remove('hidden');
     document.getElementById('search-modal')?.classList.add('flex');
@@ -68,12 +76,14 @@ import '@pagefind/default-ui/css/ui.css';
     }
   };
 
+  // 关闭弹窗：隐藏遮罩并恢复 body 滚动
   const closeSearch = () => {
     document.getElementById('search-modal')?.classList.add('hidden');
     document.getElementById('search-modal')?.classList.remove('flex');
     document.body.style.overflow = '';
   };
 
+  // 全局快捷键：Cmd/Ctrl+K 打开搜索，Esc 关闭
   document.addEventListener('keydown', (e) => {
     if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
@@ -82,6 +92,7 @@ import '@pagefind/default-ui/css/ui.css';
     if (e.key === 'Escape') closeSearch();
   });
 
+  // 关闭按钮与点击遮罩空白处关闭；监听全局 open-search 自定义事件供顶栏按钮触发
   document.getElementById('close-search')?.addEventListener('click', closeSearch);
   document.getElementById('search-modal')?.addEventListener('click', (e) => {
     if (e.target === document.getElementById('search-modal')) closeSearch();
@@ -91,6 +102,7 @@ import '@pagefind/default-ui/css/ui.css';
 </script>
 
 <style is:global>
+  /* Pagefind UI 主题变量（浅色模式）：主色、文字、边框、标签底色与圆角，使搜索结果风格与站点一致 */
   :root {
     --pagefind-ui-scale: 0.9;
     --pagefind-ui-primary: #007aff;
@@ -103,6 +115,7 @@ import '@pagefind/default-ui/css/ui.css';
     --pagefind-ui-font: inherit;
   }
 
+  /* 深色模式覆盖 Pagefind 主题变量（html.dark 由 Layout/ThemeToggle 维护） */
   html.dark {
     --pagefind-ui-primary: #0a84ff;
     --pagefind-ui-text: #f3f4f6;
@@ -110,16 +123,19 @@ import '@pagefind/default-ui/css/ui.css';
     --pagefind-ui-tag: #1f2937;
   }
 
+  /* 去掉搜索框默认外框与加粗，融入弹窗深色/浅色背景 */
   .pagefind-ui__search-input {
     outline: none !important;
     font-weight: normal !important;
     background-color: transparent !important;
   }
 
+  /* 搜索结果标题链接使用主色 */
   .pagefind-ui__result-link {
     color: var(--pagefind-ui-primary) !important;
   }
 
+  /* 结果摘要中高亮命中关键词 */
   .pagefind-ui__result-excerpt mark {
     background-color: rgba(0, 122, 255, 0.2);
     color: inherit;

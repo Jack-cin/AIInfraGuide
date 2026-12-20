@@ -1,4 +1,8 @@
 ---
+// 目的：教程文档左侧的分类/章节导航栏，列出各分类下的文章并按章节层级折叠展示。
+// 输入（Props）：categories（限定只显示的分类；不传显示全部）、urlPrefix（链接前缀，默认 '/guides'）。
+// 数据来源：构建期通过 getCollection('guides') 读取全部非草稿文章，按分类过滤、order 排序并用 groupByChapter 分组。
+// 输出/结果：sticky 定位、可滚动的侧边栏；当前页高亮并在加载时自动滚动到视野中央；章节可点击箭头展开/折叠。
 import { getCollection } from 'astro:content';
 import { GUIDE_CATEGORIES, type CategorySlug } from '../utils/categories';
 import { groupByChapter } from '../utils/chapterGrouping';
@@ -12,9 +16,11 @@ interface Props {
 
 const { categories, urlPrefix = '/guides' } = Astro.props;
 
+// 读取全部已发布（非 draft）的教程条目；当前访问路径 URL 解码后用于判断激活项
 const guides = await getCollection('guides', ({ data }) => !data.draft);
 const currentPath = decodeURIComponent(Astro.url.pathname);
 
+// 分类 -> 主题色映射，用于分类圆点、激活指示条等
 const gradientMap: Record<string, string> = {
   'learning-path': '#3B82F6',
   'prerequisites': '#06B6D4',
@@ -24,16 +30,19 @@ const gradientMap: Record<string, string> = {
   'performance-analysis': '#F97316',
 };
 
+// 按传入的 categories 过滤要展示的分类；GUIDE_CATEGORIES 的键即分类 slug
 const categoriesToShow = categories
   ? Object.entries(GUIDE_CATEGORIES).filter(([slug]) => categories.includes(slug as CategorySlug))
   : Object.entries(GUIDE_CATEGORIES);
 
+// 生成带 BASE_URL 前缀的文章链接（兼容子路径部署）
 const getGuidePath = (guideId: string) => {
   const base = import.meta.env.BASE_URL;
   const path = `${urlPrefix}/${guideId}`;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
+// 忽略末尾斜杠后比较当前 URL 与文章路径，判断是否为当前高亮条目
 const isActivePath = (guideId: string) => {
   const guidePath = getGuidePath(guideId);
   const normalizedCurrent = currentPath.replace(/\/$/, '');
@@ -41,6 +50,8 @@ const isActivePath = (guideId: string) => {
   return normalizedCurrent === normalizedGuide;
 };
 
+// 组装视图模型：每个分类 -> { slug, label, icon, color, items(按 order 升序), chapterData(章节分组) }；
+// 同时过滤掉没有任何文章的空分类，避免渲染空标题
 const grouped = categoriesToShow
   .map(([slug, meta]) => {
     const items = guides
@@ -58,6 +69,7 @@ const grouped = categoriesToShow
   .filter((group) => group.items.length > 0);
 ---
 
+<!-- 侧边栏容器：w-72 固定宽、sticky 在顶栏下方、占满视口高度并独立滚动（sidebar-scroll 供脚本定位） -->
 <nav class="w-72 shrink-0 sticky top-24 h-[calc(100vh-8rem)] overflow-y-auto sidebar-scroll pr-2">
   <div class="space-y-6">
     {grouped.map((group) => {
@@ -66,6 +78,7 @@ const grouped = categoriesToShow
 
       return (
         <div>
+          <!-- 分类标题行：颜色圆点 + 分类名 + 文章总数 -->
           {/* Category header */}
           <div class="flex items-center gap-2.5 px-3 mb-2">
             <div class="w-1.5 h-1.5 rounded-full shrink-0" style={`background: ${group.color};`} />
@@ -77,6 +90,7 @@ const grouped = categoriesToShow
             </span>
           </div>
 
+          <!-- 分类下文章列表：左侧竖线形成时间线样式；先渲染没有归属章节的 ungrouped 文章 -->
           {/* Links */}
           <ul class="relative ml-[11px] border-l border-gray-200 dark:border-white/[0.06] space-y-px">
             {/* Ungrouped items first */}
@@ -104,6 +118,8 @@ const grouped = categoriesToShow
               );
             })}
 
+            {/* 章节分组：每章由一个「章节首页条目」ch.chapter 与若干子文章 ch.children 构成；
+                当前页是章节本身或其子文章时默认展开，否则折叠 */}
             {/* Chapter groups */}
             {hasChapters && chapters.map((ch) => {
               const chapterHref = getGuidePath(ch.chapter.id);
@@ -145,6 +161,7 @@ const grouped = categoriesToShow
                     )}
                   </div>
 
+                  {/* 子文章列表：通过 hidden 类控制折叠，箭头按钮旋转 90° 表示展开态 */}
                   {/* Child articles */}
                   {hasChildren && (
                     <ul class:list={['chapter-children ml-4 pl-3 border-l border-gray-100 dark:border-white/[0.04] space-y-px mt-px', !isExpanded && 'hidden']}>
@@ -184,8 +201,10 @@ const grouped = categoriesToShow
 </nav>
 
 <script>
+  // 客户端交互：1) 把当前激活链接滚动到侧边栏垂直中部；2) 绑定章节展开/折叠按钮。
   document.addEventListener('DOMContentLoaded', () => {
     // Scroll active link into view
+    // 计算激活链接相对侧边栏中心的偏移量，直接调整 sidebar.scrollTop（不滚动页面本身）
     const sidebar = document.querySelector('.sidebar-scroll') as HTMLElement | null;
     const activeLink = sidebar?.querySelector('a[data-active="true"]') as HTMLElement | null;
     if (sidebar && activeLink) {
@@ -196,6 +215,7 @@ const grouped = categoriesToShow
     }
 
     // Chapter toggle buttons
+    // 每个 .chapter-toggle 只控制其所在 .chapter-group 内的 .chapter-children 显隐，并同步 aria/视觉状态
     document.querySelectorAll('.chapter-toggle').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();

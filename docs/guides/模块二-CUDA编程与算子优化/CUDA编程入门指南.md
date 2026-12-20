@@ -42,6 +42,8 @@ CUDA 是连接 AI 算法与 GPU 硬件的桥梁，负责把高层的数学计算
 **安装 CUDA Toolkit**
 
 ```bash
+# 目的：在 Ubuntu 22.04 上添加 NVIDIA 官方 apt 源并安装 CUDA Toolkit 12.3，再把 nvcc 与运行库路径写入环境变量。
+# 预期结果：安装完成后 shell 能直接找到 nvcc；PATH/LD_LIBRARY_PATH 生效后可编译并运行 CUDA 程序。
 # Ubuntu 22.04
 wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb
 sudo dpkg -i cuda-keyring_1.1-1_all.deb
@@ -56,6 +58,8 @@ export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 **验证安装**
 
 ```bash
+# 目的：验证 CUDA 工具链与 GPU 驱动安装成功。
+# 预期结果：nvcc 打印编译器版本（如 release 12.3）；nvidia-smi 打印 GPU 型号、显存与驱动版本。
 nvcc --version          # 查看 CUDA 编译器版本
 nvidia-smi              # 查看 GPU 信息和驱动版本
 ```
@@ -65,6 +69,9 @@ nvidia-smi              # 查看 GPU 信息和驱动版本
 CUDA 程序使用 `.cu` 扩展名，用 `nvcc` 编译：
 
 ```bash
+# 目的：掌握 nvcc 的基本编译用法：直接编译、按目标架构生成代码、输出 ptxas 资源使用信息。
+# 预期结果：分别生成可执行文件 hello（sm_80=Ampere/A100，sm_90=Hopper/H100）；
+#          -Xptxas -v 会额外打印每个 kernel 的寄存器数、共享内存字节数与是否发生 spill。
 # 基础编译
 nvcc hello.cu -o hello
 
@@ -87,10 +94,13 @@ nvcc -Xptxas -v hello.cu -o hello
 核函数是在 GPU 上执行的函数，使用 `__global__` 关键字声明。调用时通过 `<<<gridDim, blockDim>>>` 语法指定并行规模：
 
 ```cpp
+// 目的：演示核函数声明与启动语法 __global__ + <<<gridDim, blockDim>>>，以及用一维全局线程索引做逐元素操作。
+// 预期结果：128 个 Block × 256 线程 = 32768 个线程并行把 data[0..n-1] 原地乘以 2；越界线程被 if 过滤。
 // 声明核函数
 __global__ void myKernel(float* data, int n) {
+    // 全局线程索引 = 线程块编号 * 每块线程数 + 块内线程编号
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx < n) {
+    if (idx < n) {                // 边界检查，避免最后一个不完整 Block 越界
         data[idx] *= 2.0f;
     }
 }
@@ -128,15 +138,18 @@ CUDA 将线程组织为三层结构，这是理解并行编程的关键。可以
 Grid 和 Block 都支持 1D、2D、3D 维度。全局线程索引的计算方式：
 
 ```cpp
+// 目的：展示 1D / 2D 线程索引到数据坐标的换算方式，以及用 dim3 配置二维 Grid/Block 的启动写法。
+// 预期结果：二维情况下每个线程得到唯一 (row, col)；gridDim 向上取整保证覆盖整个 width×height 数据面，越界由 kernel 内判断处理。
 // 1D 情况（最常用）
 int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
-// 2D 情况（矩阵运算常用）
+// 2D 情况（矩阵运算常用）：x 方向映射列、y 方向映射行
 int row = blockIdx.y * blockDim.y + threadIdx.y;
 int col = blockIdx.x * blockDim.x + threadIdx.x;
 
 // 使用 dim3 指定 2D 维度
 dim3 blockDim(16, 16);     // 每个 Block 16x16 = 256 个线程
+// (width + 15) / 16 即 ceil(width/16)，保证边界不足 16 时也不会漏掉元素
 dim3 gridDim(
     (width + 15) / 16,     // x 方向 Block 数量
     (height + 15) / 16     // y 方向 Block 数量
@@ -169,12 +182,14 @@ kernel<<<gridDim, blockDim>>>(data, width, height);
 CUDA 需要显式管理 CPU（Host）和 GPU（Device）之间的内存：
 
 ```cpp
+// 目的：演示 Host-Device 显式内存管理五步流程：分配 GPU 内存 → 拷入 → 启动 kernel → 拷回 → 释放。
+// 预期结果：d_data 中的 n 个 float 被核函数处理，结果回到 h_data，最后设备显存归还给驱动。
 float* d_data;  // d_ 前缀表示 device 内存
 
 // 1. 分配 GPU 内存
 cudaMalloc(&d_data, n * sizeof(float));
 
-// 2. CPU → GPU 数据传输
+// 2. CPU → GPU 数据传输（同步拷贝：调用返回时数据已就绪）
 cudaMemcpy(d_data, h_data, n * sizeof(float), cudaMemcpyHostToDevice);
 
 // 3. 执行 kernel
@@ -192,16 +207,18 @@ cudaFree(d_data);
 默认情况下，`cudaMemcpy` 是同步的（会阻塞 CPU）。使用 Stream 可以实现异步传输和计算重叠：
 
 ```cpp
+// 目的：用 CUDA Stream 把拷贝和计算组织成异步流水，使 CPU 不阻塞、传输与 kernel 可在同一 stream 内保序执行。
+// 预期结果：H2D 拷贝 → kernel → D2H 拷贝在 stream 中按序完成；cudaStreamSynchronize 返回后 h_data 中已有正确结果。
 cudaStream_t stream;
 cudaStreamCreate(&stream);
 
-// 异步传输（CPU 不会阻塞）
+// 异步传输（CPU 不会阻塞；需配合锁页主机内存才能达到最佳带宽）
 cudaMemcpyAsync(d_data, h_data, size, cudaMemcpyHostToDevice, stream);
 
-// 在同一 stream 中启动 kernel（会等传输完成后执行）
+// 在同一 stream 中启动 kernel（会等传输完成后执行；第 3 个参数是动态共享内存字节数，这里是 0）
 myKernel<<<gridDim, blockDim, 0, stream>>>(d_data, n);
 
-// 异步回传结果
+// 异步回传结果（在 stream 顺序上排在前面的 kernel 之后执行）
 cudaMemcpyAsync(h_data, d_data, size, cudaMemcpyDeviceToHost, stream);
 
 // 等待 stream 中所有操作完成
@@ -212,6 +229,8 @@ cudaStreamDestroy(stream);
 使用异步传输时，CPU 端内存必须是**锁页内存**（Pinned Memory），否则传输速度会大幅下降：
 
 ```cpp
+// 目的：展示锁页主机内存（Pinned Memory）的分配与释放，它是 cudaMemcpyAsync 实现真正异步与高带宽的前提。
+// 预期结果：h_pinned 指向页锁定内存，DMA 可直接访问；用后通过 cudaFreeHost 归还。
 float* h_pinned;
 cudaMallocHost(&h_pinned, size);  // 分配锁页内存，传输速度提升 2-3x
 // ... 使用 ...
@@ -223,6 +242,8 @@ cudaFreeHost(h_pinned);            // 释放锁页内存
 CUDA API 调用可能失败，生产代码中必须检查错误：
 
 ```cpp
+// 目的：定义 CUDA_CHECK 宏统一捕获 CUDA API 错误（打印文件/行号/错误串并退出），并演示 kernel 的错误检查方式。
+// 预期结果：任何 API 失败都会立即指出出错位置；kernel 启动后分别用 cudaGetLastError（启动配置错误）与 cudaDeviceSynchronize（执行期错误）兜底。
 #define CUDA_CHECK(call) do { \
     cudaError_t err = call; \
     if (err != cudaSuccess) { \
@@ -238,8 +259,8 @@ CUDA_CHECK(cudaMemcpy(d_data, h_data, size, cudaMemcpyHostToDevice));
 
 // kernel 启动后检查错误
 myKernel<<<gridDim, blockDim>>>(d_data, n);
-CUDA_CHECK(cudaGetLastError());           // 检查启动参数错误
-CUDA_CHECK(cudaDeviceSynchronize());      // 检查执行错误
+CUDA_CHECK(cudaGetLastError());           // 检查启动参数错误（异步启动不会直接抛错，需主动查询）
+CUDA_CHECK(cudaDeviceSynchronize());      // 检查执行错误（等待 GPU 完成并获取执行期异常）
 ```
 
 ---
@@ -279,8 +300,10 @@ L1 / L2 Cache               ← 自动管理的硬件缓存
 寄存器是最快的存储，kernel 中的局部变量默认分配在寄存器中：
 
 ```cpp
+// 目的：演示局部（标量）变量默认驻留在寄存器中，一条 load + 两次算术 + 一条 store 的逐线程计算。
+// 预期结果：每个线程把 data[threadIdx.x] 更新为 (a + 2a) = 3a 并存回全局内存；a、b、result 均为寄存器变量。
 __global__ void kernel(float* data, int n) {
-    // a, b, result 都在寄存器中
+    // a, b, result 都在寄存器中（编译器为它们分配寄存器而非局部内存）
     float a = data[threadIdx.x];
     float b = a * 2.0f;
     float result = a + b;
@@ -296,6 +319,8 @@ __global__ void kernel(float* data, int n) {
 查看寄存器使用：
 
 ```bash
+# 目的：编译时让 ptxas 输出每个 kernel 的寄存器与共享内存用量，判断是否发生寄存器溢出（spill）。
+# 预期结果：打印 "ptxas info: Used 32 registers, 0 bytes smem" 一类信息；出现 stack frame / spill 说明寄存器压力过大。
 nvcc -Xptxas -v kernel.cu
 # 输出: ptxas info: Used 32 registers, 0 bytes smem
 # 如果看到 "stack frame" 或 "spill" 说明有溢出
@@ -306,8 +331,10 @@ nvcc -Xptxas -v kernel.cu
 共享内存是程序员可控的片上高速缓存，相当于同一个 Block 内线程共享的"黑板"——任何一个线程往上面写了东西，同 Block 的其他线程都能看到，而且读写速度比全局内存快得多。它的典型用途是**缓存从全局内存加载的数据，供 Block 内线程重复使用**。
 
 ```cpp
+// 目的：演示共享内存的典型用法——Block 内线程协作把全局数据加载到 __shared__，同步后读取邻居数据做计算。
+// 预期结果：output[idx] = input[idx] + input[idx-1]（idx>0 时）；__syncthreads() 保证读取时 smem 已被全部写入。
 __global__ void sharedMemDemo(float* input, float* output, int n) {
-    // 静态分配共享内存
+    // 静态分配共享内存：每个 Block 私有的一份 256 个 float，Block 内所有线程共享
     __shared__ float smem[256];
 
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -317,7 +344,7 @@ __global__ void sharedMemDemo(float* input, float* output, int n) {
         smem[threadIdx.x] = input[idx];
     }
 
-    // 2. 同步：确保所有线程都加载完毕
+    // 2. 同步：确保 Block 内所有线程都加载完毕（否则可能读到未初始化的 smem）
     __syncthreads();
 
     // 3. 从共享内存读取（可以读邻居的数据，速度极快）
@@ -330,8 +357,11 @@ __global__ void sharedMemDemo(float* input, float* output, int n) {
 **动态共享内存**——大小在 kernel 启动时指定：
 
 ```cpp
+// 目的：演示动态共享内存：kernel 内用 extern __shared__ 声明，实际大小在启动时由第 3 个参数 sharedMemBytes 指定。
+// 预期结果：每个 Block 获得 sharedMemBytes 字节的共享内存，可按需随问题规模调整（上限受单 Block 共享内存限制）。
 extern __shared__ float dynamic_smem[];
 
+// 启动配置里的第 3 个参数即动态共享内存字节数（前面两个是 grid 和 block 维度）
 kernel<<<gridDim, blockDim, sharedMemBytes>>>(args);
 ```
 
@@ -342,19 +372,23 @@ kernel<<<gridDim, blockDim, sharedMemBytes>>>(args);
 **合并访问（Coalesced Access）** 是全局内存优化的黄金法则：同一个 Warp 内的 32 个线程应该访问连续的内存地址，这样硬件可以将多次访问合并为少量内存事务。打个比方，合并访问就像一排人依次从传送带上拿东西，一次就能拿完；如果每个人跳着拿，传送带要来回好多次，效率大打折扣。
 
 ```cpp
+// 目的：对比三种全局内存访问模式（合并 / 跨步 / 随机）对访存事务数的影响，说明为什么相邻线程要访问相邻地址。
+// 预期结果：合并访问时一个 Warp 的 32 个 float 被打包成少量（如一次 128B）内存事务；跨步与随机访问会被拆成多次事务，浪费带宽。
 // 好：合并访问——相邻线程访问相邻地址
 float val = data[threadIdx.x];        // 一次 128B 事务搞定
 
-// 坏：跨步访问——相邻线程访问间隔地址
+// 坏：跨步访问——相邻线程访问间隔地址（同一 Warp 的访问散布到多个 cache line）
 float val = data[threadIdx.x * stride]; // 多次事务，浪费带宽
 
-// 坏：随机访问——完全无法合并
+// 坏：随机访问——完全无法合并（每个线程可能命中不同事务）
 float val = data[random_index[threadIdx.x]];
 ```
 
 **数据布局优化**——AoS 转 SoA：
 
 ```cpp
+// 目的：对比 AoS（结构体数组）与 SoA（数组结构体）两种数据布局，说明 SoA 能让"取所有 x"变成连续地址、实现合并访问。
+// 预期结果：AoS 下相邻粒子的 x 相隔 16B（跨步访问）；SoA 下 x[N] 连续存放，线程 i 读 x[i] 完美合并。
 // AoS (Array of Structures) —— 对 GPU 不友好
 struct Particle { float x, y, z, w; };
 Particle particles[N];
@@ -375,9 +409,11 @@ struct Particles {
 适合所有线程读取相同值的场景（广播模式），有专用缓存：
 
 ```cpp
+// 目的：展示常量内存 __constant__ 的声明、Host 端写入（cudaMemcpyToSymbol）与 Device 端读取方式。
+// 预期结果：h_coeffs 的 256 个 float 被写入常量内存；Warp 内所有线程读同一地址时由常量缓存广播，延迟极低。
 __constant__ float coefficients[256];  // 最大 64KB
 
-// CPU 端写入
+// CPU 端写入（常量内存不能直接赋值，必须用 cudaMemcpyToSymbol）
 cudaMemcpyToSymbol(coefficients, h_coeffs, 256 * sizeof(float));
 
 // GPU 端读取（所有线程读同一地址时最高效）
@@ -416,6 +452,8 @@ Block (256 threads)
 当 Warp 内的线程走不同的 if/else 分支时，两个分支必须串行执行，导致性能减半：
 
 ```cpp
+// 目的：说明 Warp Divergence（分支发散）的成因，以及按 Warp 粒度分支来避免它的写法。
+// 预期结果：同一 Warp 内线程序号不同会分裂出两条路径串行执行（性能减半）；以 threadIdx.x / 32 为条件时整个 Warp 走同一分支，无发散。
 // 坏：Warp 内一半线程走 if，一半走 else
 if (threadIdx.x < 16) {
     doA();  // Warp 内 thread 0-15 执行，16-31 等待
@@ -434,12 +472,14 @@ if (threadIdx.x / 32 < someValue) {  // 以 Warp 为粒度分支
 Warp 内线程可以直接交换数据，无需共享内存：
 
 ```cpp
-// Warp Shuffle：线程间直接交换寄存器值
+// 目的：列出常用的 Warp 级原语：寄存器直传的 Shuffle（down / xor 两种模式）与硬件归约指令。
+// 预期结果：线程 i 无需经过共享内存即可拿到线程 i+delta 或 i^mask 的值；__reduce_add_sync 一条指令得到 Warp 内 32 个值之和。
+// Warp Shuffle：线程间直接交换寄存器值（mask=0xFFFFFFFF 表示 Warp 内 32 个线程全部参与）
 float val = __shfl_down_sync(0xFFFFFFFF, myVal, delta);
 // 线程 i 获取线程 i+delta 的值
 
 float val = __shfl_xor_sync(0xFFFFFFFF, myVal, mask);
-// 线程 i 获取线程 i^mask 的值（蝶形交换）
+// 线程 i 获取线程 i^mask 的值（蝶形交换，常用于 Warp 归约）
 
 // Warp 级归约（Volta+）
 float sum = __reduce_add_sync(0xFFFFFFFF, myVal);
@@ -455,6 +495,8 @@ float sum = __reduce_add_sync(0xFFFFFFFF, myVal);
 共享内存被分为 **32 个 Bank**，每个 Bank 宽度为 4 字节。**同一 Warp 内的不同线程如果访问同一 Bank 的不同地址，就会产生 Bank Conflict，访问变为串行**。可以把 Shared Memory 的 32 个 Bank 想象成银行的 32 个柜台，如果多个线程同时排到同一个柜台，就得排队等候；理想情况是每个线程各去一个柜台，大家同时办完。
 
 ```cpp
+// 目的：演示共享内存 Bank（32 个 × 4 字节）冲突的典型场景，以及用 Padding（多开一列）错开 Bank 的经典解法。
+// 预期结果：按行访问 smem[0][tid] 无冲突；按列访问 smem[tid][0] 触发 32-way 冲突；改为 [32][33] 后列访问分散到不同 Bank，冲突消除。
 __shared__ float smem[32][32];
 
 // 无 Bank Conflict：每个线程访问不同 Bank
@@ -471,6 +513,8 @@ float val = smem[threadIdx.x][0];  // 现在线程 i 访问 Bank i，无冲突
 **检测 Bank Conflict**
 
 ```bash
+# 目的：用 Nsight Compute 采集共享内存 load 的 Bank 冲突总数，定位共享内存访问是否被串行化。
+# 预期结果：输出该指标数值，0 表示无 Bank Conflict；数值越大说明冲突越严重、需要调整布局或 Padding。
 ncu --metrics l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum ./app
 # 输出为 0 表示无 Bank Conflict
 ```
@@ -490,6 +534,8 @@ Occupancy = 实际活跃 Warp 数 / SM 最大 Warp 数。它反映了 GPU 并行
 | Block 大小 | 太小或太大都不好 | 256 是常用起点 |
 
 ```cpp
+// 目的：使用 CUDA Runtime 的 Occupancy API，让运行时根据 kernel 的寄存器/共享内存需求推荐可达到最高 Occupancy 的 Block 大小。
+// 预期结果：输出 minGridSize（填满 GPU 所需的最少 Block 数）与建议的 blockSize（通常为 128/256/512 等 32 的倍数）。
 // 让编译器帮你计算最优 Block Size
 int minGridSize, blockSize;
 cudaOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, myKernel, 0, 0);
@@ -545,6 +591,9 @@ printf("Optimal block size: %d\n", blockSize);
 把前面的知识串起来，写一个完整的向量加法程序：
 
 ```cpp
+// 目的：完整的 CUDA 入门程序：Host 端准备 1M 个 float 的 a=1.0、b=2.0，拷到 GPU 上由核函数逐元素相加，再拷回校验。
+// 预期结果：所有元素 c[i] == 3.0f，终端打印 "Vector addition completed successfully!"，随后释放主机与设备内存。
+// 编译运行：nvcc -arch=sm_80 vector_add.cu -o vector_add && ./vector_add
 #include <stdio.h>
 #include <cuda_runtime.h>
 
@@ -557,7 +606,7 @@ printf("Optimal block size: %d\n", blockSize);
     } \
 } while(0)
 
-// 核函数：向量加法
+// 核函数：向量加法（每个线程负责一个下标 idx，越界不处理）
 __global__ void vectorAdd(const float* a, const float* b, float* c, int n) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx < n) {
@@ -588,11 +637,11 @@ int main() {
     CUDA_CHECK(cudaMemcpy(d_a, h_a, bytes, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(d_b, h_b, bytes, cudaMemcpyHostToDevice));
 
-    // 计算 Grid 和 Block 维度
+    // 计算 Grid 和 Block 维度：向上取整保证线程总数 N，最后一个 Block 用 if(idx<n) 处理多余线程
     int blockSize = 256;
     int gridSize = (N + blockSize - 1) / blockSize;
 
-    // 启动 Kernel
+    // 启动 Kernel（异步：CPU 立即返回，cudaGetLastError 只检查启动配置是否合法）
     vectorAdd<<<gridSize, blockSize>>>(d_a, d_b, d_c, N);
     CUDA_CHECK(cudaGetLastError());
 
@@ -618,6 +667,8 @@ int main() {
 编译运行：
 
 ```bash
+# 目的：为 Ampere（sm_80）架构编译向量加法示例并立即运行。
+# 预期结果：生成可执行文件 vector_add，运行后校验 1M 个元素全部等于 3.0f，打印 "Vector addition completed successfully!"。
 nvcc -arch=sm_80 vector_add.cu -o vector_add && ./vector_add
 ```
 
@@ -645,25 +696,30 @@ Reduce 是将一组数据聚合为一个值（如求和、求最大值）的操�
 **朴素实现**
 
 ```cuda
+// 目的：在 Block 内用共享内存做树形归约（求和），每个 Block 输出一个部分和到 output[blockIdx.x]。
+// 预期结果：每个 Block 把 blockDim.x 个元素折半相加 log2(blockDim.x) 轮，最后由 tid==0 写回结果；
+//          output 长度为 gridDim.x，后续可再做一次归约或由 CPU 汇总。
 // 树形归约：步长从 blockDim/2 开始缩小，保证低编号线程连续工作
 __global__ void reduce_base(float* input, float* output, int n) {
-    extern __shared__ float smem[];
-    int tid = threadIdx.x;
-    int gid = blockIdx.x * blockDim.x + threadIdx.x;
+    extern __shared__ float smem[];        // 动态共享内存，大小 = blockDim.x * sizeof(float)
+    int tid = threadIdx.x;                 // 块内线程编号
+    int gid = blockIdx.x * blockDim.x + threadIdx.x;   // 全局编号，用于定位输入
 
-    // 将全局内存数据加载到共享内存
+    // 将全局内存数据加载到共享内存（越界位置补 0，保证求和不受影响）
     smem[tid] = (gid < n) ? input[gid] : 0.0f;
     __syncthreads();
 
     // 步长从大到小：保证同一 Warp 内线程要么全部工作，要么全部空闲
     for (int step = blockDim.x / 2; step > 0; step >>= 1) {
+        // 只有前 step 个线程参与累加，把后半段的结果折到前半段
         if (tid < step) {
             smem[tid] += smem[tid + step];
         }
+        // 每轮结束必须同步，否则下轮可能读到其他线程尚未写完的值
         __syncthreads();
     }
 
-    // 每个 Block 的结果写回全局内存
+    // 每个 Block 的结果写回全局内存（此时 smem[0] 即该块总和）
     if (tid == 0) output[blockIdx.x] = smem[0];
 }
 ```
@@ -675,6 +731,9 @@ __global__ void reduce_base(float* input, float* output, int n) {
 当 `step <= 32` 时，只有 1 个 Warp（32 线程）在工作。Warp 内线程天然 SIMT 锁步执行，不需要 `__syncthreads()`。直接展开这几轮循环可以省去多余的同步屏障开销：
 
 ```cuda
+// 目的：把归约的最后 5 轮（step=32,16,8,4,2,1，只剩 1 个 Warp 参与）手工展开，省去每轮的 __syncthreads()。
+// 预期结果：tid<32 的线程完成 32 个元素的折半累加，smem[0] 即当前 Warp 的总和；
+//          volatile 修饰强制每次读写都访问共享内存，避免编译器把中间结果缓存到寄存器导致读旧值。
 __device__ void warpReduce(volatile float* smem, int tid) {
     smem[tid] += smem[tid + 32];
     smem[tid] += smem[tid + 16];
@@ -692,25 +751,29 @@ __device__ void warpReduce(volatile float* smem, int tid) {
 在基础版本中，每个线程只加载 1 个元素。通过让每个线程在加载阶段就先做一次加法（负责 2 个元素），可以在不增加 Block 数量的前提下翻倍处理数据量，提升线程利用率：
 
 ```cuda
+// 目的：优化版归约：①每线程先累加 2 个元素（一个 Block 覆盖 2*blockDim.x 个输入）提升线程利用率；
+//       ②step>32 时用共享内存树形归约并同步，最后 1 个 Warp 交给 warpReduce 展开收尾。
+// 预期结果：shared memory 只需 blockDim.x 个 float，却处理 2 倍数据量；每个 Block 仍输出一个部分和到 output[blockIdx.x]。
 __global__ void reduce_opt(float* input, float* output, int n) {
     extern __shared__ float smem[];
     int tid = threadIdx.x;
+    // 跨步为 blockDim.x 的两次加载，保证相邻线程访问相邻地址（合并访问）
     int gid = blockIdx.x * (blockDim.x * 2) + threadIdx.x;
 
-    // 每个线程加载并累加 2 个元素
+    // 每个线程加载并累加 2 个元素（顺带完成第一层折半，Block 覆盖范围翻倍）
     float val = 0.0f;
     if (gid < n)              val += input[gid];
     if (gid + blockDim.x < n) val += input[gid + blockDim.x];
     smem[tid] = val;
     __syncthreads();
 
-    // 树形归约（step > 32 部分）
+    // 树形归约（step > 32 部分，这部分参与线程跨越多个 Warp，仍需 __syncthreads）
     for (int step = blockDim.x / 2; step > 32; step >>= 1) {
         if (tid < step) smem[tid] += smem[tid + step];
         __syncthreads();
     }
 
-    // 最后 Warp 用 Shuffle 规约
+    // 最后 Warp 用 Shuffle 规约（仅剩前 32 个线程，Warp 内锁步执行，无需块级同步）
     if (tid < 32) {
         warpReduce(smem, tid);
     }
@@ -730,14 +793,18 @@ GEMM（General Matrix Multiply）是大模型的计算核心——线性层和 A
 **朴素实现**
 
 ```cpp
+// 目的：最朴素的 GEMM 实现：每个线程负责 C 的一个元素，沿 K 维循环做 A 的一行与 B 的一列的点积。
+// 预期结果：正确得到 C[row,col]，但每次内层迭代都从全局内存读 A、B，数据被重复读取 K 次，带宽利用率低（Tiling 的优化对象）。
 // C = A * B，A: MxK, B: KxN, C: MxN
 __global__ void gemmNaive(float* A, float* B, float* C,
                            int M, int N, int K) {
+    // 二维线程映射：blockDim 为 (32,32) 之类的方阵，row 覆盖 M，col 覆盖 N
     int row = blockIdx.y * blockDim.y + threadIdx.y;
     int col = blockIdx.x * blockDim.x + threadIdx.x;
 
-    if (row < M && col < N) {
+    if (row < M && col < N) {          // 边界检查
         float sum = 0.0f;
+        // A 按行访问（k 连续，合并友好）；B 按列访问（步长 N，非合并）
         for (int k = 0; k < K; k++) {
             sum += A[row * K + k] * B[k * N + col];
         }
@@ -753,36 +820,42 @@ __global__ void gemmNaive(float* A, float* B, float* C,
 核心思想：将大矩阵分成小块（Tile），每次将一个 Tile 加载到 Shared Memory 中，Block 内所有线程共享使用。这就像搬家时家具太多一次搬不完，于是分批搬到桌上再整理——每批数据搬进快速的 Shared Memory 后，所有线程可以反复使用，避免每次都回慢速的全局内存去取。
 
 ```cpp
+// 目的：用 Shared Memory Tiling 优化 GEMM：Block 内线程协作把 A、B 的 32×32 Tile 加载到共享内存，沿 K 维逐块迭代累加。
+// 预期结果：每个 Tile 只从全局内存读一次、被 Block 内 32 个线程复用 32 次；
+//          Block 维度需设为 dim3(32,32)，输出 C[row,col] 与朴素版一致但全局内存访问大幅减少。
 #define TILE_SIZE 32
 
 __global__ void gemmTiled(float* A, float* B, float* C,
                            int M, int N, int K) {
+    // 两个 32×32 的 Tile 缓存：As 存 A 的行块，Bs 存 B 的列块（各 4KB）
     __shared__ float As[TILE_SIZE][TILE_SIZE];
     __shared__ float Bs[TILE_SIZE][TILE_SIZE];
 
+    // 该线程在 C 中负责的输出位置
     int row = blockIdx.y * TILE_SIZE + threadIdx.y;
     int col = blockIdx.x * TILE_SIZE + threadIdx.x;
     float sum = 0.0f;
 
-    // 沿 K 维度分块迭代
+    // 沿 K 维度分块迭代（每次前进 TILE_SIZE）
     for (int t = 0; t < (K + TILE_SIZE - 1) / TILE_SIZE; t++) {
         // 协作加载 Tile 到共享内存
-        int aCol = t * TILE_SIZE + threadIdx.x;
-        int bRow = t * TILE_SIZE + threadIdx.y;
+        int aCol = t * TILE_SIZE + threadIdx.x;    // A[row, aCol]: 行内连续读
+        int bRow = t * TILE_SIZE + threadIdx.y;    // B[bRow, col]: 列内跨步读（由 Tile 内其他线程分摊）
 
+        // 越界位置填 0，保证后续乘加不受边界影响
         As[threadIdx.y][threadIdx.x] = (row < M && aCol < K)
             ? A[row * K + aCol] : 0.0f;
         Bs[threadIdx.y][threadIdx.x] = (bRow < K && col < N)
             ? B[bRow * N + col] : 0.0f;
 
-        __syncthreads();
+        __syncthreads();    // 等待全 Block 完成本 Tile 加载
 
-        // 使用共享内存计算（无全局内存访问）
+        // 使用共享内存计算（无全局内存访问；每次取 As 一行和 Bs 一列做点积）
         for (int k = 0; k < TILE_SIZE; k++) {
             sum += As[threadIdx.y][k] * Bs[k][threadIdx.x];
         }
 
-        __syncthreads();
+        __syncthreads();    // 防止下一轮加载覆盖本 Tile 中尚未被读完的数据
     }
 
     if (row < M && col < N) {
@@ -813,17 +886,20 @@ __global__ void gemmTiled(float* A, float* B, float* C,
 实际工程中，一般直接使用 **cuBLAS**（NVIDIA 官方高度优化的 BLAS 库）或 **CUTLASS**（可定制的模板库）：
 
 ```cpp
+// 目的：展示工程中更常用的做法——直接调用 NVIDIA cuBLAS 完成单精度 GEMM，而非手写 kernel。
+// 预期结果：D_C = alpha * op(A) * op(B) + beta * D_C；注意 cuBLAS 的 C 写法是列主序，所以传入维度顺序为 (N, M, K) 且 B、A 对调。
 #include <cublas_v2.h>
 
 cublasHandle_t handle;
-cublasCreate(&handle);
+cublasCreate(&handle);              // 创建句柄（内部持有 stream、工作区等上下文）
 
 float alpha = 1.0f, beta = 0.0f;
 // C = alpha * A * B + beta * C
+// cuBLAS 默认列主序：结果矩阵按 (N, M) 给出，参数依次为 转置标志、N、M、K、alpha、B、ldb、A、lda、beta、C、ldc
 cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
             N, M, K, &alpha, d_B, N, d_A, K, &beta, d_C, N);
 
-cublasDestroy(handle);
+cublasDestroy(handle);              // 释放句柄
 ```
 
 ### 6.3 Softmax
@@ -841,12 +917,14 @@ $$
 **朴素实现（两趟）**
 
 ```cpp
+// 目的：两趟朴素 Softmax：先 Block 内归约求整行 max，再归约求 exp(x-max) 之和，最后归一化写回。
+// 预期结果：每行（一个 Block）输出数值稳定的 softmax 值；中间省略的 "...树形归约..." 部分需补全才能得到正确 globalMax/globalSum。
 __global__ void softmaxNaive(float* input, float* output, int N) {
     // 假设一个 Block 处理一行
-    __shared__ float smem[256];
+    __shared__ float smem[256];        // 每个线程把局部结果放进共享内存，供块内归约
     int tid = threadIdx.x;
 
-    // 1. 求 max（Reduce 操作）
+    // 1. 求 max（Reduce 操作）：grid-stride 方式每个线程扫描一部分元素
     float maxVal = -FLT_MAX;
     for (int i = tid; i < N; i += blockDim.x) {
         maxVal = fmaxf(maxVal, input[i]);
@@ -858,7 +936,7 @@ __global__ void softmaxNaive(float* input, float* output, int N) {
     float globalMax = smem[0];
     __syncthreads();
 
-    // 2. 求 exp 之和（Reduce 操作）
+    // 2. 求 exp 之和（Reduce 操作）：减去 globalMax 防止 exp 溢出
     float sumExp = 0.0f;
     for (int i = tid; i < N; i += blockDim.x) {
         sumExp += expf(input[i] - globalMax);
@@ -870,7 +948,7 @@ __global__ void softmaxNaive(float* input, float* output, int N) {
     float globalSum = smem[0];
     __syncthreads();
 
-    // 3. 计算 softmax
+    // 3. 计算 softmax：第三次遍历输入，逐元素 exp(x-max)/sum 后写回
     for (int i = tid; i < N; i += blockDim.x) {
         output[i] = expf(input[i] - globalMax) / globalSum;
     }
@@ -882,14 +960,17 @@ __global__ void softmaxNaive(float* input, float* output, int N) {
 NVIDIA 提出的 Online Normalizer Calculation 方法，可以在一趟遍历中同时维护 max 和 sum，减少一次全局内存读取：
 
 ```cpp
+// 目的：Online Softmax 核心片段：一趟遍历中维护当前最大值 m 和按 m 归一化的指数和 d，新元素到来时在线修正旧和。
+// 预期结果：遍历结束后 m 为全局最大值、d = Σ exp(x_i - m)，于是 softmax(x_i) = exp(x_i - m) / d；
+//          无需两趟读取即可分块计算，是 FlashAttention 分块拼接的数学基础。
 // 核心思想：在线更新 max 和 sum
 float m = -FLT_MAX;  // 当前 max
 float d = 0.0f;       // 当前 sum(exp(x - m))
 
 for (int i = tid; i < N; i += blockDim.x) {
     float x = input[i];
-    float m_new = fmaxf(m, x);
-    // 关键：旧的 sum 需要用校正因子调整
+    float m_new = fmaxf(m, x);       // 新的最大值是旧 max 与当前元素中较大者
+    // 关键：旧的 sum 需要用校正因子 exp(m - m_new) 调整（m_new 变大时旧项整体缩小）
     d = d * expf(m - m_new) + expf(x - m_new);
     m = m_new;
 }
@@ -1034,10 +1115,14 @@ Triton 是 OpenAI 开源的 GPU 编程语言，使用 Python 语法编写 GPU ke
 **Triton vs CUDA 对比**：以向量加法为例
 
 ```python
+# 目的：用 Triton 编写向量加法 kernel：一个 program 处理一个 BLOCK_SIZE 大小的元素块，自动获得合并访存；
+#       外层 add() 按元素总数计算 grid 并启动 kernel。
+# 预期结果：result 为 x + y 的逐元素和（长度 1,000,000 的 CUDA 张量），与 torch 直接相加一致。
 import triton
 import triton.language as tl
 import torch
 
+# @triton.jit 把 Python 函数编译成 GPU kernel；BLOCK_SIZE 是编译期常量，可用于 tl.arange 生成向量
 @triton.jit
 def add_kernel(
     x_ptr, y_ptr, output_ptr,
@@ -1045,11 +1130,11 @@ def add_kernel(
     BLOCK_SIZE: tl.constexpr,
 ):
     # 计算当前 Block 处理的元素范围
-    pid = tl.program_id(0)
-    offsets = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
-    mask = offsets < n_elements
+    pid = tl.program_id(0)                                   # 当前 program（block）编号
+    offsets = pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)    # 该块覆盖的元素下标向量
+    mask = offsets < n_elements                              # 尾部越界位置置 mask，防止越界读写
 
-    # 加载、计算、存储
+    # 加载、计算、存储（均为向量化操作，编译器自动生成合并访问）
     x = tl.load(x_ptr + offsets, mask=mask)
     y = tl.load(y_ptr + offsets, mask=mask)
     output = x + y
@@ -1057,9 +1142,11 @@ def add_kernel(
 
 # 调用
 def add(x: torch.Tensor, y: torch.Tensor):
-    output = torch.empty_like(x)
+    output = torch.empty_like(x)                # 预分配输出张量
     n = x.numel()
+    # grid 为按 BLOCK_SIZE 向上取整的 1D 网格；lambda 形式可读取 meta 中的编译期常量
     grid = lambda meta: (triton.cdiv(n, meta['BLOCK_SIZE']),)
+    # kernel[grid](参数...) 启动：传入张量（自动取 data_ptr）与标量参数，BLOCK_SIZE=1024
     add_kernel[grid](x, y, output, n, BLOCK_SIZE=1024)
     return output
 
@@ -1072,6 +1159,8 @@ result = add(x, y)
 **Triton 的 Softmax 实现**
 
 ```python
+# 目的：用 Triton 实现逐行数值稳定 Softmax：每个 program 处理一行，一次加载整行后向量化求 max、exp、sum 并写回。
+# 预期结果：输出与 torch.softmax(input, dim=-1) 等价的结果矩阵；要求每行列数 n_cols <= BLOCK_SIZE（一次装下一行）。
 @triton.jit
 def softmax_kernel(
     input_ptr, output_ptr,
@@ -1079,21 +1168,21 @@ def softmax_kernel(
     input_row_stride, output_row_stride,
     BLOCK_SIZE: tl.constexpr,
 ):
-    row_idx = tl.program_id(0)
-    row_start = row_idx * input_row_stride
-    col_offsets = tl.arange(0, BLOCK_SIZE)
-    mask = col_offsets < n_cols
+    row_idx = tl.program_id(0)                       # 当前 program 负责第几行
+    row_start = row_idx * input_row_stride           # 该行在输入张量中的起始偏移
+    col_offsets = tl.arange(0, BLOCK_SIZE)           # 列下标向量（0..BLOCK_SIZE-1）
+    mask = col_offsets < n_cols                      # 超过列数的位置被屏蔽
 
-    # 加载一行
+    # 加载一行（越界列填 -inf，使 exp(-inf)=0，不参与求和）
     row = tl.load(input_ptr + row_start + col_offsets, mask=mask, other=-float('inf'))
 
-    # 数值稳定的 softmax
+    # 数值稳定的 softmax：减去行最大值后再 exp，避免指数溢出
     row_max = tl.max(row, axis=0)
     numerator = tl.exp(row - row_max)
     denominator = tl.sum(numerator, axis=0)
     result = numerator / denominator
 
-    # 写回
+    # 写回输出行（输出行跨步为 output_row_stride）
     tl.store(output_ptr + row_idx * output_row_stride + col_offsets, result, mask=mask)
 ```
 
@@ -1108,8 +1197,11 @@ def softmax_kernel(
 PyTorch 2.x 引入了 `torch.compile`，可以自动将 PyTorch 代码编译为高效的 GPU 代码：
 
 ```python
+# 目的：用 @torch.compile 装饰器把普通 PyTorch 函数编译成融合的 GPU 代码（Dynamo 捕获计算图，Inductor 生成 Triton kernel）。
+# 预期结果：首次调用 fused_gelu 触发编译（耗时较长），后续调用直接执行编译结果，得到与 PyTorch 定义一致的 GELU 近似值。
 import torch
 
+# 解码器块中常见的 tanh 近似 GELU，编译后多个逐元素算子会被融合成一个 kernel，减少 HBM 往返
 @torch.compile
 def fused_gelu(x):
     return x * 0.5 * (1.0 + torch.tanh(0.7978845608 * (x + 0.044715 * x ** 3)))
@@ -1127,6 +1219,8 @@ PyTorch 代码 → TorchDynamo（图捕获）→ TorchInductor（代码生成）
 **Graph Break**：当 `torch.compile` 遇到无法编译的操作（如 Python 副作用、动态控制流），会"打断"计算图，降低优化效果。排查方法：
 
 ```bash
+# 目的：开启 TorchDynamo 的 graph_breaks 日志，排查 torch.compile 在哪里因不支持的 Python 操作而打断计算图。
+# 预期结果：运行脚本时打印每次 graph break 的原因与代码位置，据此改写代码以恢复整图优化。
 TORCH_LOGS="graph_breaks" python your_script.py
 ```
 
@@ -1148,6 +1242,9 @@ TORCH_LOGS="graph_breaks" python your_script.py
 ### 9.1 Nsight Compute（Kernel 级分析）
 
 ```bash
+# 目的：用 Nsight Compute 对程序做 kernel 级性能分析：完整采集各 section 生成报告，或只查询关键吞吐指标。
+# 预期结果：--set full 生成供 ncu-ui 打开的 profile.ncu-rep；
+#          --metrics 版本在终端打印 SM 计算吞吐与 DRAM 带宽占峰值的百分比，二者对照即可判断 memory-bound 还是 compute-bound。
 # 对指定 kernel 做详细分析
 ncu --set full -o profile ./your_app
 
@@ -1180,6 +1277,8 @@ ncu --metrics \
 ### 9.2 Nsight Systems（系统级分析）
 
 ```bash
+# 目的：用 Nsight Systems 采集整段程序的时间线（CPU/GPU 活动、kernel 与拷贝的排布）。
+# 预期结果：生成 timeline.nsys-rep，在 GUI 中查看 kernel 间隙、传输与计算是否重叠、多 Stream 并发情况。
 nsys profile -o timeline ./your_app
 ```
 
@@ -1193,6 +1292,8 @@ nsys profile -o timeline ./your_app
 ### 9.3 编译器输出
 
 ```bash
+# 目的：从编译产物层面检查 kernel 的资源使用与下层代码：ptxas 资源报告、PTX 中间表示、SASS 最终汇编。
+# 预期结果：-Xptxas -v 打印寄存器/共享内存/spill；--ptx 生成 .ptx 文件；cuobjdump -sass 反汇编出目标架构的 SASS 指令（如确认是否出现 HMMA）。
 # 查看寄存器和共享内存使用
 nvcc -Xptxas -v kernel.cu
 

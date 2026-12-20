@@ -1,6 +1,11 @@
 ---
+// 目的：导航栏中的深/浅色主题切换按钮。
+// 状态约定：<html> 上是否存在 dark 类决定当前主题；localStorage 的 'color-theme' 持久化用户选择
+// （'dark' | 'light'），未设置时跟随系统 prefers-color-scheme。
+// 输出/结果：按钮内两个 SVG（太阳/月亮）二选一显示，点击后切换 html.dark 并写入 localStorage。
 ---
 
+<!-- 太阳图标（浅色模式时显示）与月亮图标（深色模式时显示）初始都 hidden，由脚本根据当前主题显示其一 -->
 <button
   id="theme-toggle"
   class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 transition-colors duration-300 text-gray-600 dark:text-gray-400"
@@ -15,6 +20,7 @@
 </button>
 
 <script>
+  // 初始化：根据 localStorage 或系统偏好显示对应图标（此时 html.dark 已由 Layout 的内联脚本先行设置）
   const themeToggleDarkIcon = document.getElementById('theme-toggle-dark-icon');
   const themeToggleLightIcon = document.getElementById('theme-toggle-light-icon');
   const themeToggleBtn = document.getElementById('theme-toggle');
@@ -26,6 +32,7 @@
       themeToggleDarkIcon.classList.remove('hidden');
     }
 
+    // 点击切换：交换两个图标显隐；若已有持久化值则取反，否则依据当前 html.dark 状态取反并写入 localStorage
     themeToggleBtn.addEventListener('click', function () {
       themeToggleDarkIcon.classList.toggle('hidden');
       themeToggleLightIcon.classList.toggle('hidden');

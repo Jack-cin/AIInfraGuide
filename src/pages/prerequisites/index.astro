@@ -1,8 +1,12 @@
 ---
+// 目的：前置知识模块落地页（/prerequisites），把布局与模块渲染委托给 ModuleLanding 组件。
+// 输入：category='prerequisites' 决定读取哪类教程与模块元数据；urlPrefix='/prerequisites' 决定文章链接前缀。
+// 输出/结果：带站点标题/描述的前置知识模块首页。
 import Layout from '../../layouts/Layout.astro';
 import ModuleLanding from '../../components/ModuleLanding.astro';
 ---
 
+<!-- Layout 提供标题与 SEO 描述，ModuleLanding 根据分类自动生成 Hero、章节目录、延伸资源与学习建议 -->
 <Layout title="前置知识 - AIInfraGuide" description="GPU 架构、编程语言基础、数学基础、Transformer 架构、PyTorch 框架和集合通信等核心前置知识">
   <ModuleLanding category="prerequisites" urlPrefix="/prerequisites" />
 </Layout>

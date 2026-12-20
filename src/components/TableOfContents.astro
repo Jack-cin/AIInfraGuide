@@ -1,12 +1,17 @@
 ---
+// 目的：文章右侧「ON THIS PAGE」目录（TOC），只保留 h2/h3 标题并随滚动高亮当前章节。
+// 输入（Props）：headings（由 astro:content render() 抽取的标题数组：depth/slug/text）。
+// 输出/结果：sticky 目录列表 + 一条随激活项位置/高度移动的蓝色指示条（IntersectionObserver 驱动）。
 interface Props {
   headings: { depth: number; slug: string; text: string }[];
 }
 
 const { headings } = Astro.props;
+// 仅保留 2、3 级标题（h2 一级目录，h3 缩进作为子项）；无标题时不渲染整个目录
 const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 ---
 
+<!-- 有可显示标题时才输出导航；每项 href=#slug 指向正文标题锚点 -->
 {filtered.length > 0 && (
   <nav class="sticky top-24 w-56">
     <div class="flex items-center gap-2 mb-4">
@@ -16,6 +21,7 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
       </span>
     </div>
 
+    <!-- 目录列表：左侧轨道线 + 绝对定位的指示条（top/height/opacity 由脚本计算更新） -->
     <ul class="relative space-y-px max-h-[calc(100vh-12rem)] overflow-y-auto scrollbar-hide">
       <!-- Track line -->
       <div class="toc-track absolute left-0 top-0 bottom-0 w-px bg-gray-200 dark:bg-white/[0.06]" />
@@ -42,10 +48,13 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 )}
 
 <script>
+  // 滚动监听：用 IntersectionObserver 监测正文 h2/h3，进入顶部视口区域的标题即为当前激活项；
+  // 同步更新目录文字样式，并把指示条移动到对应目录项的高度范围。
   function initToc() {
     const indicator = document.querySelector('.toc-indicator') as HTMLElement | null;
     const links = document.querySelectorAll('.toc-link');
 
+    // 清除所有目录项的激活样式，再为 slug 对应项加粗高亮并移动指示条（上下各留 4px 内缩）
     function setActive(slug: string) {
       links.forEach((link) => {
         link.classList.remove('!text-gray-900', 'dark:!text-white', 'font-medium');
@@ -66,6 +75,7 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
       }
     }
 
+    // 顶部留出 80px 顶栏偏移，底部收缩 70% 视口高度：仅当标题位于视口上方约 30% 区域时触发
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -77,8 +87,10 @@ const filtered = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
       { rootMargin: '-80px 0px -70% 0px', threshold: 0 }
     );
 
+    // 监听正文区域内所有带 id 的 h2/h3（Astro 会为标题自动生成对应 slug 的 id）
     document.querySelectorAll('article h2[id], article h3[id]').forEach((el) => observer.observe(el));
   }
 
+  // Astro 会把组件内 <script> 打包为 defer 模块，执行时正文 DOM 已解析完毕，可直接初始化
   initToc();
 </script>

@@ -1,10 +1,17 @@
 ---
+// 目的：全站基础布局（HTML 骨架 + 全局导航 + 页脚 + 通用客户端脚本），所有页面通过 <slot /> 注入正文。
+// 输入（Props）：title（页面标题，含默认值）、description（SEO/社交分享描述，含默认值）。
+// 数据来源：构建期读取 guides 集合，为导航模块计算「第一篇文章」链接；字体与全局样式在此引入。
+// 输出/结果：完整 <html> 文档，挂载 ThemeToggle、Search、CopyButton，并初始化阅读进度条、回到顶部、
+//           移动端抽屉菜单、深色模式首屏防闪烁与 Mermaid 图表渲染。
+// 引入字体（Inter 多字重 + JetBrains Mono 代码字体）与全局样式表
 import '@fontsource/inter';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/700.css';
 import '@fontsource/jetbrains-mono';
 import '../styles/global.css';
+// 全站通用组件：主题切换、搜索弹窗、代码块复制按钮
 import ThemeToggle from '../components/ThemeToggle.astro';
 import Search from '../components/Search.astro';
 import CopyButton from '../components/CopyButton.astro';
@@ -15,18 +22,22 @@ interface Props {
   description?: string;
 }
 
+// 解构页面级 props，未传时使用站点默认标题与描述
 const {
   title = 'AIInfraGuide - AI Infra全栈知识库',
   description = '深入理解 AI Infra 的核心全栈技术：CUDA算子优化、分布式训练、推理优化、性能分析',
 } = Astro.props;
 
+// 规范链接（用于 <link rel="canonical"> 和 og:url），由站点域 + 当前 pathname 拼成
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 
+// 拼接部署 BASE_URL 前缀（兼容 GitHub Pages 等子路径部署）
 const getPath = (path: string) => {
   const base = import.meta.env.BASE_URL;
   return base === '/' ? path : `${base.replace(/\/$/, '')}${path}`;
 };
 
+// 读取所有已发布教程，用于按分类取 order 最小的首篇文章作为模块入口链接（此函数当前未被下方模板直接调用）
 // 获取每个模块的第一篇文章，用于导航链接
 const allGuides = await getCollection('guides', ({ data }) => !data.draft);
 const getFirstGuideUrl = (category: string, urlPrefix: string) => {
@@ -36,6 +47,7 @@ const getFirstGuideUrl = (category: string, urlPrefix: string) => {
   return first ? getPath(`${urlPrefix}/${first.id}`) : getPath('/');
 };
 
+// 桌面/移动端主导航的四个知识模块：label 展示名、prefix 用于路径匹配高亮、url 为模块落地页
 const navModules = [
   { label: '前置知识', prefix: '/prerequisites', url: getPath('/prerequisites') },
   { label: 'CUDA编程', prefix: '/cuda', url: getPath('/cuda') },
@@ -43,6 +55,7 @@ const navModules = [
   { label: '分布式训练', prefix: '/distributed', url: getPath('/distributed') },
 ];
 
+// 导航栏高亮：当前 pathname 以模块 prefix（或带 BASE_URL 前缀的版本）开头即视为激活
 // 导航栏高亮：根据当前路径判断激活项
 const currentPath = Astro.url.pathname;
 const isActive = (prefix: string) => {
@@ -50,16 +63,19 @@ const isActive = (prefix: string) => {
   return currentPath.startsWith(prefix) || currentPath.startsWith(fullPrefix);
 };
 
+// 桌面端链接类名：激活项加粗深色，未激活项灰色、悬停变深
 const navLinkClass = (prefix: string) =>
   isActive(prefix)
     ? 'nav-link relative text-sm font-semibold text-gray-900 dark:text-white transition-colors duration-200 py-1 cursor-pointer'
     : 'nav-link relative text-sm font-medium text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors duration-200 py-1 cursor-pointer';
 
+// 桌面端底部渐变下划线：激活项常显，未激活项通过 scale-x-0 + group-hover:scale-x-100 实现悬停展开动画
 const navLinkIndicator = (prefix: string) =>
   isActive(prefix)
     ? 'absolute -bottom-[22px] left-0 right-0 h-[2px] bg-gradient-to-r from-[#007aff] to-[#5856D6] rounded-full'
     : 'absolute -bottom-[22px] left-0 right-0 h-[2px] bg-gradient-to-r from-[#007aff] to-[#5856D6] rounded-full scale-x-0 group-hover:scale-x-100 transition-transform duration-300 origin-center';
 
+// 移动端抽屉内链接类名：激活项带浅底+加粗，未激活项悬停有浅底反馈
 const mobileNavLinkClass = (prefix: string) =>
   isActive(prefix)
     ? 'mobile-nav-link flex items-center gap-3 py-3 px-4 rounded-xl text-[13px] text-gray-900 dark:text-white bg-gray-100 dark:bg-white/[0.08] transition-all font-semibold cursor-pointer'
@@ -67,8 +83,10 @@ const mobileNavLinkClass = (prefix: string) =>
 ---
 
 <!doctype html>
+<!-- html 默认加 scroll-smooth 让锚点跳转平滑滚动；dark 类由下方内联脚本在首帧前设置 -->
 <html lang="zh-CN" class="scroll-smooth">
   <head>
+    <!-- 基础元信息：字符集、描述、视口、站点图标、canonical、生成器与页面标题 -->
     <meta charset="UTF-8" />
     <meta name="description" content={description} />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -77,9 +95,11 @@ const mobileNavLinkClass = (prefix: string) =>
     <meta name="generator" content={Astro.generator} />
     <title>{title}</title>
 
+    <!-- KaTeX 样式（CDN）：用于渲染 Markdown 中的数学公式 -->
     <!-- KaTeX math rendering -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.45/dist/katex.min.css" crossorigin="anonymous" />
 
+    <!-- 社交分享元信息：Open Graph（Facebook/微信等）与 Twitter Card，复用页面 title/description -->
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content={canonicalURL} />
@@ -93,8 +113,11 @@ const mobileNavLinkClass = (prefix: string) =>
     <meta property="twitter:title" content={title} />
     <meta property="twitter:description" content={description} />
 
+    <!-- 浏览器地址栏主题色 -->
     <meta name="theme-color" content="#007aff" />
 
+    <!-- 首屏防闪烁脚本（is:inline 保证原样内联、同步执行）：在 CSS/正文绘制前根据 localStorage 或系统偏好
+         给 <html> 添加或移除 dark 类，主题逻辑与 ThemeToggle.astro 保持一致 -->
     <script is:inline>
       if (
         localStorage.getItem('color-theme') === 'dark' ||
@@ -107,12 +130,15 @@ const mobileNavLinkClass = (prefix: string) =>
     </script>
   </head>
 
+  <!-- body：浅色 #fafafa / 深色 #0a0a0a 背景，纵向 flex 使页脚贴底（main 占 flex-1） -->
   <body class="bg-[#fafafa] dark:bg-[#0a0a0a] text-gray-900 dark:text-gray-100 min-h-screen flex flex-col font-sans transition-colors duration-300">
+    <!-- 无障碍「跳到主要内容」链接：平时 sr-only 隐藏，键盘聚焦时出现在左上角 -->
     <!-- Skip to content (accessibility) -->
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[#007aff] focus:text-white focus:rounded-lg focus:text-sm focus:font-medium">
       跳到主要内容
     </a>
 
+    <!-- 顶栏：固定定位 + 毛玻璃半透明背景；滚动超过 20px 时由脚本加 is-scrolled 类收紧样式 -->
     <!-- Header -->
     <header id="site-header" class="fixed top-0 left-0 right-0 z-50 bg-white/70 dark:bg-white/[0.06] backdrop-blur-xl border-b border-gray-200/50 dark:border-white/[0.08] transition-all duration-300">
       <div class="w-full">
@@ -124,8 +150,10 @@ const mobileNavLinkClass = (prefix: string) =>
             </span>
           </a>
 
+          <!-- 桌面端导航（lg+ 显示）：左侧四个知识模块主导航，竖线分隔后是面试宝典/更新日志/关于等辅助入口 -->
           <!-- Desktop Navigation -->
           <div class="hidden lg:flex items-center">
+            <!-- 模块导航（主）：数据来自 navModules，链接与下划线高亮由 isActive 决定 -->
             <!-- Module nav (primary) -->
             <ul class="flex items-center gap-1">
               {navModules.map((mod) => (
@@ -181,6 +209,7 @@ const mobileNavLinkClass = (prefix: string) =>
             </ul>
           </div>
 
+          <!-- 右侧操作区：GitHub 外链（md+ 显示）、搜索按钮（派发 open-search 事件给 Search 组件）、主题切换、移动端菜单按钮 -->
           <!-- Right actions -->
           <div class="flex items-center gap-0.5">
             <!-- GitHub -->
@@ -224,12 +253,14 @@ const mobileNavLinkClass = (prefix: string) =>
         </nav>
       </div>
 
+      <!-- 移动端菜单遮罩：默认透明且不接收指针事件，抽屉打开时由脚本切换为可见可点击，点击可关闭 -->
       <!-- Mobile Menu Overlay -->
       <div
         id="mobile-menu-overlay"
         class="lg:hidden fixed inset-0 bg-black/40 backdrop-blur-sm z-40 opacity-0 pointer-events-none transition-opacity duration-300"
       ></div>
 
+      <!-- 移动端右侧抽屉：默认 translate-x-full 移出视口，openMenu 时移除该类滑入 -->
       <!-- Mobile Menu Drawer -->
       <div
         id="mobile-menu"
@@ -245,6 +276,7 @@ const mobileNavLinkClass = (prefix: string) =>
             </button>
           </div>
 
+          <!-- 移动端「知识库」分区：渲染四个模块入口 -->
           <!-- Mobile module section -->
           <div class="mb-6">
             <p class="text-[11px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider px-4 mb-2">知识库</p>
@@ -255,6 +287,7 @@ const mobileNavLinkClass = (prefix: string) =>
             </nav>
           </div>
 
+          <!-- 移动端「更多」分区：面试宝典、更新日志、关于（带头像）、GitHub 外链 -->
           <!-- Mobile utility section -->
           <div class="border-t border-gray-100 dark:border-white/[0.06] pt-4">
             <p class="text-[11px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider px-4 mb-2">更多</p>
@@ -285,13 +318,16 @@ const mobileNavLinkClass = (prefix: string) =>
       </div>
     </header>
 
+    <!-- 顶部阅读进度条：固定在最顶层，宽度由滚动脚本按「已滚动/可滚动总高度」实时更新 -->
     <!-- Reading Progress Bar -->
     <div id="reading-progress" class="fixed top-0 left-0 h-[2px] bg-gradient-to-r from-[#007aff] via-[#5856D6] to-[#AF52DE] z-[60] transition-all duration-150 pointer-events-none" style="width: 0%"></div>
 
+    <!-- 主内容区：pt-16 为固定顶栏留出高度，各页面通过默认 slot 注入 -->
     <main id="main-content" class="flex-1 pt-16">
       <slot />
     </main>
 
+    <!-- 页脚：版权（年份动态取当前年）、作者链接、知乎/公众号/GitHub 社交链接 -->
     <!-- Footer -->
     <footer class="bg-white/50 dark:bg-white/[0.02] border-t border-gray-200/60 dark:border-white/[0.06] py-8 mt-auto transition-colors duration-300">
       <div class="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
@@ -315,6 +351,7 @@ const mobileNavLinkClass = (prefix: string) =>
       </div>
     </footer>
 
+    <!-- 回到顶部按钮：默认透明不响应点击，滚动超过 500px 后由脚本切换为可见可用；点击平滑滚回顶部 -->
     <!-- Back to Top -->
     <button
       id="back-to-top"
@@ -327,6 +364,7 @@ const mobileNavLinkClass = (prefix: string) =>
     </button>
 
     <script>
+      // 全站滚动相关交互：阅读进度条宽度、顶栏滚动态（is-scrolled）、回到顶部按钮显隐
       const progressBar = document.getElementById('reading-progress');
       const backToTopBtn = document.getElementById('back-to-top');
       const header = document.getElementById('site-header');
@@ -334,11 +372,13 @@ const mobileNavLinkClass = (prefix: string) =>
       let lastScrollY = 0;
       window.addEventListener('scroll', () => {
         const winScroll = document.body.scrollTop || document.documentElement.scrollTop;
+        // 可滚动总高度 = 文档总高 - 视口高度；为 0（短页面）时进度记 0 避免除零
         const height = document.documentElement.scrollHeight - document.documentElement.clientHeight;
         const scrolled = height > 0 ? (winScroll / height) * 100 : 0;
         if (progressBar) progressBar.style.width = scrolled + '%';
 
         // Navbar scroll effect: compact on scroll
+        // 滚动超过 20px 给顶栏加 is-scrolled（样式定义在 global.css）
         if (header) {
           if (winScroll > 20) {
             header.classList.add('is-scrolled');
@@ -347,6 +387,7 @@ const mobileNavLinkClass = (prefix: string) =>
           }
         }
 
+        // 滚动超过 500px 显示回到顶部按钮，否则隐藏并禁用指针事件
         if (winScroll > 500) {
           backToTopBtn?.classList.remove('opacity-0', 'pointer-events-none');
           backToTopBtn?.classList.add('opacity-100', 'pointer-events-auto');
@@ -358,11 +399,14 @@ const mobileNavLinkClass = (prefix: string) =>
         lastScrollY = winScroll;
       });
 
+      // 点击回到顶部：平滑滚动到页面顶部
       backToTopBtn?.addEventListener('click', () => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
 
       // Mobile menu
+      // 移动端抽屉菜单：通过切换 translate-x/full 与遮罩 opacity 实现滑入滑出，
+      // 打开时锁定 body 滚动并切换汉堡图标为关闭图标
       const mobileMenuBtn = document.getElementById('mobile-menu-btn');
       const mobileMenuClose = document.getElementById('mobile-menu-close');
       const mobileMenu = document.getElementById('mobile-menu');
@@ -387,6 +431,7 @@ const mobileNavLinkClass = (prefix: string) =>
         menuIcon?.querySelector('.menu-close')?.classList.add('hidden');
       }
 
+      // 点击遮罩、关闭按钮、任意抽屉内导航链接或按 Esc 均关闭抽屉
       mobileMenuBtn?.addEventListener('click', openMenu);
       mobileMenuClose?.addEventListener('click', closeMenu);
       mobileMenuOverlay?.addEventListener('click', closeMenu);
@@ -394,13 +439,17 @@ const mobileNavLinkClass = (prefix: string) =>
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
     </script>
 
+    <!-- 挂载全局搜索弹窗与代码块复制按钮 -->
     <Search />
     <CopyButton />
 
+    <!-- Mermaid 图表渲染：动态从 CDN 引入 mermaid ESM，并把 Markdown 中的 mermaid 代码块替换为 .mermaid 容器后渲染为 SVG -->
     <!-- Mermaid diagram rendering -->
     <script type="module">
       import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
 
+      // 初始化 mermaid：按当前深浅色选择主题，将 Shiki 输出的 mermaid 代码块转为 <div class="mermaid">，
+      // 执行渲染后在 astro:after-swap（View Transitions 换页）时也会重新运行
       function initMermaid() {
         const isDark = document.documentElement.classList.contains('dark');
         mermaid.initialize({
@@ -412,6 +461,7 @@ const mobileNavLinkClass = (prefix: string) =>
         // Find all mermaid code blocks rendered by Astro/Shiki
         // Shiki outputs: <pre data-language="mermaid" ...><code>...</code></pre>
         // Also handle standard: <pre><code class="language-mermaid">...</code></pre>
+        // 兼容两种代码块形态：Shiki 的 pre[data-language="mermaid"] 与标准 code.language-mermaid
         const selectors = 'pre[data-language="mermaid"], pre > code.language-mermaid';
         document.querySelectorAll(selectors).forEach((el) => {
           const pre = el.tagName === 'PRE' ? el : el.parentElement;
@@ -422,6 +472,8 @@ const mobileNavLinkClass = (prefix: string) =>
           pre.replaceWith(div);
         });
 
+        // 渲染所有 .mermaid 容器为 SVG；对较宽图表设置 minWidth（自然宽度的 75%），
+        // 让它在容器内横向滚动而不是无限缩小导致文字不可读
         mermaid.run().then(() => {
           // Let wide diagrams shrink to at most 75% of natural size, then
           // scroll inside .mermaid instead of shrinking the labels further.
@@ -432,9 +484,11 @@ const mobileNavLinkClass = (prefix: string) =>
         });
       }
 
+      // 首次加载执行一次
       // Run on initial load
       initMermaid();
 
+      // 监听 Astro 视图切换完成事件，换页后重新渲染新页面的 mermaid 图表
       // Re-run on Astro page navigation (View Transitions)
       document.addEventListener('astro:after-swap', initMermaid);
     </script>

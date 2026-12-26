@@ -428,38 +428,56 @@ NCCL 是 PyTorch 分布式训练的默认通信后端，使用起来非常简洁
 ```python
 # 目的：演示用 PyTorch + NCCL 后端初始化进程组，并调用 AllReduce / AllGather / ReduceScatter 三个核心原语
 # 预期结果：初始化默认进程组后各卡得到一致的归约/收集结果；训练结束时 cleanup 释放 NCCL 通信资源
-import os
-import torch
-import torch.distributed as dist
+import os                          # 拿"操作系统"工具箱，为了写系统便条
+import torch                       # 拿 PyTorch 工具箱，管数组和显卡
+import torch.distributed as dist   # 拿"分布式"工具箱，起个小名叫 dist
 
-def setup(rank, world_size):
-    # 约定 rendezvous（集合点）地址与端口，所有进程必须一致才能互相发现并建连
-    os.environ["MASTER_ADDR"] = "localhost"
-    os.environ["MASTER_PORT"] = "12355"
-    # 初始化默认进程组：backend="nccl" 表示 GPU 集合通信走 NCCL
+def setup(rank, world_size):       # 定义一个动作：输入"我是几号"和"一共几个人"
+    os.environ["MASTER_ADDR"] = "localhost"   # 便条：集合地点 = 本机
+    os.environ["MASTER_PORT"] = "12355"       # 便条：集合门牌号 = 12355
     dist.init_process_group(backend="nccl", rank=rank, world_size=world_size)
-    # 把当前进程绑定到对应 GPU，后续 cuda 操作默认落在该卡
-    torch.cuda.set_device(rank)
+    # ↑ 让大家按上面的地址互相找到、建成一个"群"；nccl 是英伟达的通信方式
+    torch.cuda.set_device(rank)    # 规定 3 号进程只能用 3 号卡
 
 def cleanup():
-    dist.destroy_process_group()  # 销毁进程组，释放 NCCL 通道与显存缓冲区
+    dist.destroy_process_group()   # 散群，释放通信通道
 
-# AllReduce：所有卡的 tensor 求和，结果每张卡都拿到（全 1 矩阵求和后每个元素等于 world_size，即参与通信的进程总数）
+# ---- 下面三块是本例的正文 ----
 tensor = torch.ones(1024, 1024, device=f"cuda:{dist.get_rank()}")
+# torch.ones(1024,1024) = 造一张 1024 行 × 1024 列、全是 1 的表
+# dist.get_rank() = 问自己"我是几号"
+# f"cuda:{...}" = 拼成 "cuda:0" 这种字样 → 这张表放到我自己的卡上
+
 dist.all_reduce(tensor, op=dist.ReduceOp.SUM)
+# 把所有卡的这张表加起来，结果写回每张卡自己的 tensor 里
 
-# AllGather：收集所有卡的 tensor 拼成完整数据——gathered[i] 保存 rank i 发来的 256 维分片
-world_size = dist.get_world_size()
-local_chunk = torch.randn(256, device=f"cuda:{dist.get_rank()}")
-gathered = [torch.zeros(256, device=f"cuda:{dist.get_rank()}") for _ in range(world_size)]
+
+
+
+
+world_size = dist.get_world_size()          # 问"我们一共几个人"
+local_chunk = torch.randn(256, device=...)   # 造 256 个随机数，放自己卡上
+gathered = [torch.zeros(256, device=...) for _ in range(world_size)]
+# 造 world_size 个空盒子（全 0，长度 256），准备接别人发来的数据
+# for _ in range(4) 就是"重复 4 次"，下划线表示这个循环数字我用不上
 dist.all_gather(gathered, local_chunk)
+# 把所有人的 local_chunk 都收过来，第 i 个人的装进 gathered[i]
 
-# ReduceScatter：先归约再分片，每卡只保留归约结果中属于自己的部分
-# input_chunks[j] 是第 j 个分片；归约后 rank i 的 output 等于所有 rank 的第 i 个分片之和
+
+
+
+
+
 chunk_size = 1024 // world_size
-output = torch.zeros(chunk_size, 1024, device=f"cuda:{dist.get_rank()}")
+# // 是整数除法：1024 ÷ 4 = 256（不是小数）
+output = torch.zeros(chunk_size, 1024, device=...)   # 一张 256×1024 的空表
 input_chunks = list(tensor.chunk(world_size))
+# tensor.chunk(4) = 把那张 1024×1024 的表按行切成 4 块，每块 256×1024
+# list(...) = 把 4 块装进一个列表，input_chunks[0] 是第一块
 dist.reduce_scatter(output, input_chunks, op=dist.ReduceOp.SUM)
+# 每人把自己切好的 4 块交上去；
+# 系统把所有人"第 i 块"加起来，只把和发回给第 i 号，存进他的 output
+
 ```
 
 ### 8.4 关键环境变量
